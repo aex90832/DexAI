@@ -51,7 +51,6 @@ you already run. Skip the ones that don't apply
 ### [2026-09-24]
 * Initial Release.
 
-
 ---
 
 ## Table of contents
@@ -1048,14 +1047,41 @@ Have your host's LAN IP ready — you'll need it several times. `ip addr` or
 **Most people should stop here and run the wizard.**
 
 `deploy.sh` asks what you already have, tests what needs testing, and writes your
-configuration. It replaces Steps 1 through 6 below.
+configuration. It replaces Steps 1 through 6 below. This step also explains, in the order
+you'll meet them, which files you download, which the wizard generates for you, and which
+folders and files only appear once the stack is running. Later steps repeat the relevant
+part where it matters.
+
+### Before you start: what you download
+
+Get these from the repository. Only the first four rows are required, and only `deploy.sh`
+is needed to begin; you place the rest after the wizard has made the folders.
+
+| File | Put it in | Notes |
+|---|---|---|
+| `deploy.sh` | the install root | **Required** on the wizard path (Steps 1–6 are the manual alternative). The setup wizard. |
+| `main.py`, `ingest.py`, `requirements.txt` | `api/` | **Required.** The API server, the database builder, and its Python dependencies. |
+| `server.js`, `package.json` | `sim/` | **Required.** The battle-simulator sidecar and its Node dependencies. |
+| A Bulbapedia `.zim` file | `zim/` | **Required, but not in the repository.** An offline copy of the wiki, roughly 3–8 GB, from library.kiwix.org (search "Bulbapedia"). If you already run Kiwix you only need its URL; Step 2 covers both cases. |
+| `index.html` | `ui/` | Optional. A standalone chat page, if you don't use Open WebUI (Step 10). |
+| `fetch-pikalytics.py` | anywhere with internet | Optional. Downloads Pokémon Champions usage data (Step 2e). |
+| `sprite_dump.py` | copied into the container when needed | Optional. A read-only sprite diagnostic (Step 2b). |
+| `tests/*.py` | `api/tests/` | Optional. Regression tests; they need only Python 3 and no database. |
+| Pokémon HOME sprite images | `sprites/icons/`, `sprites/previews/`, `sprites/animated/` | Optional. You supply these yourself (Step 2b); nothing downloads them. |
+
+You also need Docker with Compose v2 and a chat model endpoint (Step 3). Section 7 lists the
+host requirements.
+
+### Run the wizard
 
 ```bash
 mkdir -p /mnt/Apps/pokedex && cd /mnt/Apps/pokedex
-# place deploy.sh, README, and the source files here
+# put deploy.sh in this folder; the other files are placed after the wizard has run
 chmod +x deploy.sh
 ./deploy.sh
 ```
+
+Run it from your install root: it writes its output into the folder you run it from.
 
 It will ask you:
 
@@ -1069,17 +1095,103 @@ It will ask you:
 - Whether you want `docker-compose.yml` + `.env`, a resolved YAML for the TrueNAS
   paste-in editor, or both
 
-It writes:
+### What the wizard generates
 
-| File | What it's for |
-|---|---|
-| `.env` | Your configuration. Edit this later, not the YAML. |
-| `docker-compose.yml` | For `docker compose up -d` |
-| `docker-compose.truenas.yml` | Values inline, for TrueNAS "Install via YAML" |
-| `fetch-stats.sh` | Polite Smogon downloader, if you chose a refresh profile |
+These files, written into the folder you ran it from:
 
-Nothing is deployed and nothing large is downloaded. Review the files, then follow
-the numbered next steps it prints. Re-run it any time to regenerate.
+| File | Written | What it's for |
+|---|---|---|
+| `.env` | always | Your configuration. It may hold an API key, so it is set to `chmod 600`. Edit this later, not the YAML. |
+| `docker-compose.yml` | with "Both" or "compose + .env only" | For `docker compose up -d` |
+| `docker-compose.truenas.yml` | with "Both" or "Resolved YAML only (TrueNAS)" | Values inline, for TrueNAS "Install via YAML" |
+| `fetch-stats.sh` | always, for every network profile | Polite Smogon usage-stats downloader. In air-gapped mode you carry it to a machine with internet. |
+| `fetch-sets.sh` | with the standard and full build scopes (not mini) | Curated Smogon sets downloader |
+| `NEXT-STEPS.md`, `NEXT-STEPS.txt` | always | A checklist written for your answers: the same content, one for an editor and one for a terminal |
+
+It also **offers to create the folders** shown in the layout below (a yes/no prompt): `api/`,
+`sim/`, `data/`, `ui/`, `stats/`, `sets/`, `pikalytics/` and `openwebui/`, plus `zim/` if
+you chose to bundle Kiwix.
+
+It does **not**:
+
+- copy the files you downloaded into those folders. You place them.
+- download the ZIM.
+- create the `sprites/` folders. It only warns if the folders you named don't exist.
+- deploy anything, or download anything large.
+
+Review what it wrote, then follow the numbered next steps it prints. Re-run it any time to
+regenerate.
+
+### What you place yourself
+
+Once the folders exist:
+
+1. Copy `main.py`, `ingest.py` and `requirements.txt` into `api/`, and `server.js` and `package.json` into `sim/`.
+2. Put the Bulbapedia ZIM in `zim/` (or leave it where Kiwix keeps it).
+3. Optional: `index.html` into `ui/`, and your sprite images into `sprites/`.
+
+Then follow `NEXT-STEPS.txt`.
+
+### What appears later
+
+None of these come from `deploy.sh`.
+
+| What | Where | Created by |
+|---|---|---|
+| Python environment (`.venv/`) | `api/` | The API container, on its first start (`pip install -r requirements.txt`) |
+| `node_modules/` | `sim/` | The sim container, on its first start (`npm install`) |
+| Embedding model cache | `data/models/` | The first ingest that builds embeddings |
+| `pokedex.db`, `embeddings.f16.npy` | `data/` | `ingest.py` (Step 7) |
+| Smogon usage statistics (`*.json`) | `stats/` | `fetch-stats.sh` |
+| Smogon sets (`*.json`) | `sets/` | `fetch-sets.sh` |
+| Champions usage data (`*.json`) | `pikalytics/` | `fetch-pikalytics.py` (Step 2e) |
+
+### The folder layout
+
+`[download]` marks files you place, `[deploy.sh]` marks files it writes, and
+`[later]` marks things created by running the stack. Paths use `/mnt/Apps/pokedex`; yours is
+whatever install root you chose.
+
+```
+/mnt/Apps/pokedex/                     install root: run ./deploy.sh from here
+├── deploy.sh                          [download]
+├── .env                               [deploy.sh]
+├── docker-compose.yml                 [deploy.sh]  (not with "Resolved YAML only")
+├── docker-compose.truenas.yml         [deploy.sh]  (not with "compose + .env only")
+├── fetch-stats.sh                     [deploy.sh]
+├── fetch-sets.sh                      [deploy.sh]  (standard and full scopes)
+├── NEXT-STEPS.md, NEXT-STEPS.txt      [deploy.sh]
+│
+├── api/                               folder: deploy.sh offers to create it
+│   ├── main.py                        [download]
+│   ├── ingest.py                      [download]
+│   ├── requirements.txt               [download]
+│   ├── tests/                         [download, optional]
+│   └── .venv/                         [later]  first container start
+├── sim/                               folder: deploy.sh offers to create it
+│   ├── server.js                      [download]
+│   ├── package.json                   [download]
+│   └── node_modules/                  [later]  first container start
+├── data/                              folder: deploy.sh offers to create it
+│   ├── pokedex.db                     [later]  ingest.py
+│   ├── embeddings.f16.npy             [later]  ingest.py
+│   └── models/                        [later]  embedding model cache
+├── ui/                                folder: deploy.sh offers to create it
+│   └── index.html                     [download, optional]
+├── stats/                             folder: deploy.sh offers to create it; Smogon usage JSON [later]
+├── sets/                              folder: deploy.sh offers to create it; Smogon sets JSON [later]
+├── pikalytics/                        folder: deploy.sh offers to create it; Champions JSON [later]
+├── openwebui/                         folder: deploy.sh offers to create it; Open WebUI's data (bundled only)
+├── zim/                               folder: only if deploy.sh bundles Kiwix
+│   └── bulbapedia_*.zim               [download]
+└── sprites/                           NOT created by deploy.sh: optional, you make it
+    ├── icons/                         poke_icon_*.png
+    ├── previews/                      poke_capture_*.png
+    └── animated/                      *.gif
+```
+
+The wizard asks where the ZIM and the sprite folders live, so those can be elsewhere. If you
+already run Kiwix, the ZIM stays wherever Kiwix keeps it.
 
 ### When to read the rest of this document
 
@@ -1099,29 +1211,16 @@ wizard worked.
 
 ## Step 1 — Directory structure
 
-> Skip if you ran the wizard — it offers to create these for you.
+> Skip if you ran the wizard and accepted its offer to create folders. It creates every folder below except `sprites/`, and `zim/` only when it bundles Kiwix.
 
 ```bash
-mkdir -p /mnt/Apps/pokedex/{api,sim,data,ui,stats,pikalytics,zim,sprites/icons,sprites/previews,sprites/animated,openwebui}
+mkdir -p /mnt/Apps/pokedex/{api,sim,data,ui,stats,sets,pikalytics,zim,sprites/icons,sprites/previews,sprites/animated,openwebui}
 ```
 
 Adjust `/mnt/Apps` to wherever you keep app data. If you change it, change it
 everywhere in the compose file too.
 
-```
-/mnt/Apps/pokedex/
-├── api/          main.py, ingest.py, requirements.txt      (you place these)
-├── sim/          server.js, package.json                   (you place these)
-├── data/         pokedex.db                                (created by ingest)
-├── ui/           index.html                                (optional)
-├── zim/          bulbapedia_*.zim                          (Step 2)
-├── pikalytics/   Champions usage JSON from fetch-pikalytics.py  (Step 2e, optional)
-├── sprites/
-│   ├── icons/    Pokemon HOME icon PNGs                     (Step 2b, optional)
-│   ├── previews/ Pokemon HOME preview PNGs                  (Step 2b, optional)
-│   └── animated/ Animated sprite GIFs                       (Step 2b, further optional)
-└── openwebui/    Open WebUI's data                         (only if using bundled)
-```
+The annotated layout, showing which files you place, which `deploy.sh` generates and which appear later, is in [Step 0](#the-folder-layout).
 
 Copy `main.py`, `ingest.py`, `requirements.txt` into `api/`, and `server.js`,
 `package.json` into `sim/`. These are bind-mounted into the containers — you can
@@ -1135,6 +1234,8 @@ edit them on the host and just restart the app. No image rebuilds, ever.
 > to answer one of them, or if you're configuring by hand.
 
 A ZIM is a compressed offline snapshot of a website. This one is your encyclopedia.
+
+**Where it goes:** the `.zim` file lives in `zim/`, or wherever Kiwix keeps it if you already run Kiwix. `deploy.sh` creates `zim/` only when it bundles Kiwix for you, and it never downloads the ZIM.
 
 ### 3.1 — You have no ZIM file
 
@@ -1219,6 +1320,8 @@ without this, species images fall back to whatever Bulbapedia's own article
 artwork the ZIM extraction found, which is present but visually inconsistent
 (different crops, sizes, and file formats depending on what that specific wiki
 article happened to embed).
+
+**Folders:** `deploy.sh` does not create `sprites/icons/`, `sprites/previews/` or `sprites/animated/`; you make them (the `mkdir` line in Step 1 includes them) and put the files there. The wizard asks where they live and warns if a folder doesn't exist yet.
 
 ### Where the files come from
 
@@ -1545,6 +1648,8 @@ in that generation's data is reported as not found: Rattata is in Gens 1–7 onl
 Usage, win rates and builds for the Pokémon Champions ladder. Read section 3.3b
 first — the endpoints involved are undocumented and the data has real limits.
 
+**Files:** `fetch-pikalytics.py` is a download, not something the wizard generates. It writes its JSON files into `pikalytics/`, a folder `deploy.sh` creates.
+
 Like the Smogon statistics, fetching and ingesting are separate: the ingest never
 touches the network. Run the fetcher anywhere with internet and Python 3 (it uses
 only the standard library), pointing at the folder the container mounts:
@@ -1643,6 +1748,8 @@ animated archive, so a Gigantamax form shows its still and no animation, and doe
 Sprites for these come from the same pipeline as everything else. Where a form has a still of its own (all of Pikachu's caps do) it is used; where it doesn't, the base picture is shown instead.
 
 ---
+
+## Step 3 — A chat model endpoint
 
 > The wizard asks for your base URL and model name, lists what your server reports,
 > and runs the tool-calling test in 3.6 automatically. Read this section to
@@ -1818,6 +1925,9 @@ Nothing downstream works until this passes.
 
 > The wizard asks which of these you want.
 
+**Folders:** the bundled Open WebUI keeps its data in `openwebui/`, which `deploy.sh` creates.
+
+
 ### 4.1 — You don't have Open WebUI
 
 **Keep** the `open-webui` service in the compose file. It'll be at
@@ -1845,6 +1955,8 @@ restyle freely.
 > **You do not need this section if you ran `deploy.sh`** — it generated your
 > compose file already. This is the hand-editing path, kept for people who'd rather
 > not run a script, or who need to customize something the wizard doesn't ask about.
+
+This path replaces the compose file(s) the wizard would generate. The helper scripts (`fetch-stats.sh`, `fetch-sets.sh`) and `NEXT-STEPS` are written only by the wizard, and you create the folders yourself (Step 1).
 
 Every service is marked REQUIRED or OPTIONAL. Delete what you don't need, then fix
 the values marked `<<<`.
@@ -2045,6 +2157,8 @@ elsewhere in this guide.
 
 ## Step 6 — Deploy
 
+**What this creates:** on their first start the API container builds `api/.venv/` and the sim container builds `sim/node_modules/`, so the first start is slower than later ones. Both are disposable (see Maintenance and upgrading).
+
 ### 6.1 — TrueNAS SCALE
 
 1. **Apps → Discover Apps → Custom App**
@@ -2091,6 +2205,8 @@ Both must respond before ingest.
 ## Step 7 — Run the ingest
 
 One-time job that builds the database.
+
+**What it creates:** `data/pokedex.db` and `data/embeddings.f16.npy`, plus, on the first run, the embedding model in `data/models/`.
 
 **First run only**, override the offline flags so the embedding model can download:
 
@@ -2494,6 +2610,8 @@ A single self-contained HTML file (plain JavaScript, no framework) that talks to
 `pokedex-api`'s `/chat` endpoint, which runs the tool loop server-side and streams
 results back over SSE.
 
+**File:** `index.html` goes in `ui/`, a folder `deploy.sh` creates; the wizard asks whether you want this page.
+
 - Via the bundled service: `http://<HOST_IP>:8992`
 - Via your own nginx: drop `index.html` in your webroot, delete `pokedex-ui` from
   the compose file, and point the page's API base URL at `http://<HOST_IP>:8990`
@@ -2738,6 +2856,9 @@ scarce.
 
 ## File manifest
 
+Every file by where it goes. For what you download versus what `deploy.sh` generates, see
+[Step 0](#before-you-start-what-you-download).
+
 | File | Goes in | Purpose |
 |---|---|---|
 | `deploy.sh` | install root | Configuration wizard — start here |
@@ -2761,7 +2882,7 @@ scarce.
 | `fetch-pikalytics.py` | anywhere with internet | Pikalytics downloader (Step 2e, optional) |
 | `<format>-<cutoff>-<YYYY-MM>.json` | `/mnt/Apps/pokedex/pikalytics/` | Champions usage snapshots written by the fetcher |
 | `sprite_dump.py` | copy into the container when needed | Read-only diagnostic for the sprite pipeline (Step 2b) |
-| `tests/sprite_pipeline_test.py`, `tests/extra_forms_test.py`, `tests/lookup_visual_forms_test.py` | beside `ingest.py` and `main.py` (no database needed) | Regression tests that run the real matcher, sprite stage, extra-forms stage and `/lookup` on synthetic data: `python3 tests/sprite_pipeline_test.py` |
+| `tests/sprite_pipeline_test.py`, `tests/extra_forms_test.py`, `tests/lookup_visual_forms_test.py` | `/mnt/Apps/pokedex/api/tests/` (no database needed) | Regression tests that run the real matcher, sprite stage, extra-forms stage and `/lookup` on synthetic data: `python3 tests/sprite_pipeline_test.py` |
 
 ---
 
