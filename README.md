@@ -31,6 +31,13 @@ you already run. Skip the ones that don't apply
 
 ## Updates
 
+### [2026-12-06]
+* **SECURITY:** `/chat` no longer sends the container's `OPENAI_API_KEY` to a `base_url` supplied in the request. The key is only attached when the request targets the configured endpoint; overriding `base_url` without your own key now sends the request unauthenticated (keyless local servers keep working).
+* **SECURITY:** `base_url` values in `/chat` and `/models_proxy` are validated: http(s) only, and loopback / link-local (cloud-metadata) addresses are rejected. Private LAN addresses remain allowed. New optional `PROXY_ALLOWED_HOSTS` env var restricts these endpoints to an explicit list of hostnames.
+* **FIX:** `sim/package.json` was not valid JSON (a missing comma), so any fresh `npm install` of the sim container failed. Also filled in the copyright placeholder.
+* **FIX:** The ingest lock is now acquired atomically. Two ingests started at the same moment can no longer both pass the check and silently corrupt the database, and a failed lock acquisition stops the run instead of continuing unlocked.
+* **CHANGED:** `/chat` event streams no longer escape non-ASCII characters (smaller payloads for accented names).
+
 ### [2026-10-03]
 * **NEW:** Cosmetic forms are clickable, including Gigantimax Forms. Also Fixes Vivillion visual forms)
 * **NEW:** `POST /learnset` returns every move a Pokémon learns in a generation, grouped by level-up, TM, tutor, egg and event, for a learnset page.
