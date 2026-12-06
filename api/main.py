@@ -38,6 +38,8 @@ import asyncio
 import json
 import os
 import re
+import socket
+import ipaddress
 import sqlite3
 import threading
 import time
@@ -45,6 +47,7 @@ import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 import numpy as np
@@ -76,6 +79,9 @@ EMBED_API_KEY = os.environ.get("EMBED_API_KEY", "")
 HF_HOME = os.environ.get("HF_HOME", "/data/models")
 OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "").rstrip("/")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "")
+# Optional allowlist for user-supplied base_url values (see _check_base_url).
+# Unset = any http(s) host except loopback/link-local, matching prior behavior.
+PROXY_ALLOWED_HOSTS = os.environ.get("PROXY_ALLOWED_HOSTS", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 DEFAULT_GEN = int(os.environ.get("DEFAULT_GEN", "9"))
 DEFAULT_FORMAT = os.environ.get("DEFAULT_FORMAT", "gen9ou")
@@ -2927,6 +2933,58 @@ detail.
 - Say when you are uncertain or working from incomplete information.
 """
 
+# --- SSRF guard for user-supplied base_url -------------------------------
+# /models_proxy and /chat accept a base_url from the caller. Without a check,
+# the server will fetch arbitrary URLs from its network position and echo the
+# result back — a recon channel that reaches link-local cloud-metadata
+# endpoints and internal services the caller has no other route to.
+#
+# Deliberately permissive about PRIVATE addresses: the whole point of this
+# feature is pointing at model servers on the user's own LAN (and the
+# configured endpoint is usually one). What is always blocked:
+#   - non-http(s) schemes
+#   - loopback (127.0.0.0/8, ::1)
+#   - link-local (169.254.0.0/16 incl. cloud metadata, fe80::/10)
+# PROXY_ALLOWED_HOSTS (comma-separated hostnames) optionally narrows it to an
+# explicit allowlist; unset keeps the behavior every existing deployment has.
+
+def _check_base_url(base_url: str) -> None:
+    try:
+        parsed = urlparse(base_url)
+    except Exception:
+        raise HTTPException(400, "base_url is not a valid URL")
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, "base_url must be an http or https URL")
+    host = parsed.hostname
+    if not host:
+        raise HTTPException(400, "base_url has no hostname")
+
+    allowed_hosts = [h.strip().lower() for h in PROXY_ALLOWED_HOSTS.split(",") if h.strip()]
+    if allowed_hosts and host.lower() not in allowed_hosts:
+        raise HTTPException(400, f"host {host!r} is not in PROXY_ALLOWED_HOSTS")
+
+    # Block by resolved address, not just the literal host string: a hostname
+    # can resolve to a blocked range. Check the literal too so numeric hosts
+    # and raw IPs are caught even if resolution is unavailable.
+    try:
+        infos = socket.getaddrinfo(host, None)
+        addresses = {i[4][0] for i in infos}
+    except socket.gaierror:
+        addresses = set()
+    if not addresses:
+        addresses.add(host)
+
+    for addr in addresses:
+        try:
+            ip = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+            raise HTTPException(
+                400, "base_url must not point at loopback or link-local "
+                     "addresses (cloud metadata and similar)")
+
+
 HANDLERS = {
     "lookup": lambda a: lookup(LookupRequest(**a)),
     "query_dex": lambda a: query_dex(QueryDexRequest(**a)),
@@ -2958,7 +3016,10 @@ async def _run_tool(name: str, args: dict) -> dict:
 
 
 def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+    # ensure_ascii=False: SSE is UTF-8 by spec and the standalone page decodes
+    # with a streaming TextDecoder, so é/♂/etc. can go out as real characters
+    # instead of \uXXXX escapes that inflate every payload with accented names.
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @app.post("/models_proxy", operation_id="models_proxy",
@@ -2972,6 +3033,7 @@ async def models_proxy(req: ModelsProxyRequest):
     the target server likely doesn't have configured for this).
     """
     base_url = req.base_url.rstrip("/")
+    _check_base_url(base_url)
     headers = {}
     if req.api_key:
         headers["Authorization"] = f"Bearer {req.api_key}"
@@ -2982,8 +3044,14 @@ async def models_proxy(req: ModelsProxyRequest):
             data = r.json()
             ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
             return {"models": ids}
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        # Status code only — echoing the full exception text turns this
+        # endpoint into a probe oracle for whatever answered.
+        raise HTTPException(502, f"Upstream returned HTTP {e.response.status_code}")
     except Exception as e:
-        raise HTTPException(502, f"Could not list models from {base_url}: {e}")
+        raise HTTPException(502, f"Could not reach the configured endpoint ({type(e).__name__})")
 
 
 @app.post("/chat", operation_id="chat", summary="Chat orchestrator for the standalone page",
@@ -2995,9 +3063,18 @@ async def chat(req: ChatRequest):
     Open WebUI runs its own loop and does not use this — it is for the bundled
     HTML page, so the system prompt and tool policy live in one place.
     """
-    base_url = (req.base_url or OPENAI_BASE_URL).rstrip("/")
+    # The server's model API key is only ever attached to the configured
+    # endpoint. A request that overrides base_url (the standalone page's
+    # settings panel, or anything else that can reach this port) with no
+    # api_key of its own gets an unauthenticated request instead — otherwise
+    # anyone who can reach /chat could point base_url at a server they
+    # control and read OPENAI_API_KEY out of the Authorization header.
+    cfg_base = OPENAI_BASE_URL.rstrip("/")
+    base_url = (req.base_url or cfg_base).rstrip("/")
     model = req.model or OPENAI_MODEL
-    api_key = req.api_key if req.api_key is not None else OPENAI_API_KEY
+    api_key = (req.api_key if req.api_key is not None
+               else (OPENAI_API_KEY if base_url == cfg_base else ""))
+    _check_base_url(base_url)
 
     if not base_url or not model:
         raise HTTPException(
@@ -3408,8 +3485,10 @@ async def chat(req: ChatRequest):
                 async for chunk in emit_final(content, MAX_TURNS + 1):
                     yield chunk
 
-        except httpx.RequestError as e:
-            yield _sse("error", {"message": f"Cannot reach the model at {base_url}: {e}"})
+        except httpx.RequestError:
+            # No exception text: it can carry the upstream URL, response
+            # fragments, or proxy details that shouldn't reach the caller.
+            yield _sse("error", {"message": "Could not reach the model endpoint."})
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
