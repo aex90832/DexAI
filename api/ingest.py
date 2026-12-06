@@ -247,35 +247,68 @@ def acquire_lock(force: bool = False) -> None:
 
     The lock holds a PID. A stale lock from a killed process is detected and
     cleared automatically, so this never needs manual cleanup in the normal case.
+
+    Acquisition is atomic (O_CREAT|O_EXCL): two processes started at the same
+    moment cannot both pass a check-then-write sequence and both ingest.
     """
-    if LOCK_PATH.exists():
+    content = f"{os.getpid()} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
+
+    for attempt in range(2):
         try:
-            old = int(LOCK_PATH.read_text().split()[0])
-        except Exception:
-            old = None
+            fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileNotFoundError:
+            # Directory doesn't exist / isn't writable. Refuse rather than
+            # run unlocked; the ingest preflight surfaces DB_PATH problems too.
+            log(f"  !! cannot create lock file at {LOCK_PATH}")
+            log("     Check the data directory exists and is writable.")
+            raise SystemExit(1)
+        except FileExistsError:
+            try:
+                old = int(LOCK_PATH.read_text().split()[0])
+            except Exception:
+                old = None
 
-        if old and _pid_alive(old):
-            log("")
-            log(f"  !! ANOTHER INGEST IS ALREADY RUNNING (pid {old}).")
-            log("")
-            log("     Two ingests will overwrite each other and silently corrupt")
-            log("     the database. Refusing to start.")
-            log("")
-            log("     Check it:   docker top pokedex-api")
-            log(f"     Stop it:    kill -INT {old}")
-            log("     Override:   ingest.py --force-unlock   (only if you are")
-            log("                 certain no other ingest is running)")
-            log("")
-            if not force:
-                raise SystemExit(1)
-            log("     --force-unlock given; proceeding anyway.")
-        else:
+            if old and _pid_alive(old):
+                log("")
+                log(f"  !! ANOTHER INGEST IS ALREADY RUNNING (pid {old}).")
+                log("")
+                log("     Two ingests will overwrite each other and silently corrupt")
+                log("     the database. Refusing to start.")
+                log("")
+                log("     Check it:   docker top pokedex-api")
+                log(f"     Stop it:    kill -INT {old}")
+                log("     Override:   ingest.py --force-unlock   (only if you are")
+                log("                 certain no other ingest is running)")
+                log("")
+                if not force:
+                    raise SystemExit(1)
+                log("     --force-unlock given; proceeding anyway.")
+                try:
+                    os.unlink(LOCK_PATH)
+                except FileNotFoundError:
+                    pass
+                continue
+
+            # Stale or unreadable lock: clear it and retry the atomic create
+            # once. If another process grabbed it in the meantime, the retry
+            # hits FileExistsError again and the loop pass above handles it.
             log(f"  (clearing stale lock from pid {old}, no longer running)")
+            try:
+                os.unlink(LOCK_PATH)
+            except FileNotFoundError:
+                pass
+            continue
+        else:
+            with os.fdopen(fd, "w") as f:
+                f.write(content)
+            return
 
-    try:
-        LOCK_PATH.write_text(f"{os.getpid()} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
-    except Exception as e:
-        log(f"  (could not write lock file: {e} — continuing without it)")
+    # Both attempts failed to acquire. Running without a lock is exactly the
+    # silent-corruption scenario this function exists to prevent, so this is a
+    # hard stop, not a warning.
+    log(f"  !! could not acquire {LOCK_PATH} — refusing to start without a lock.")
+    log("     If you are certain no other ingest is running: ingest.py --force-unlock")
+    raise SystemExit(1)
 
 
 def release_lock() -> None:
