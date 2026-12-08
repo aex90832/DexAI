@@ -148,7 +148,9 @@ app.post('/validate_team', (req, res) => {
 //   attacker: { name, level, item, ability, nature, evs, ivs, boosts, status },
 //   defender: { ...same... },
 //   move: { name, crit, hits },
-//   field: { gameType, weather, terrain, isReflect, isLightScreen, ... }
+//   field: { gameType, weather, terrain,
+//            isReflect, isLightScreen, …  (side conditions; see buildField)
+//            attackerSide: {…}, defenderSide: {…}  (explicit nesting also OK) }
 // }
 //
 // Everything except names is optional. Defaults are level 100, neutral nature,
@@ -187,7 +189,7 @@ app.post('/calc_damage', (req, res) => {
       useMax: body.move.useMax || false,
     });
 
-    const field = new calc.Field(body.field || {});
+    const field = buildField(body.field || {});
 
     const result = calc.calculate(gen, attacker, defender, move, field);
 
@@ -257,6 +259,63 @@ app.post('/calc_damage', (req, res) => {
     res.status(400).json({ error: e.message });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Field conditions
+//
+// @smogon/calc's Field keeps per-side state (Reflect, Light Screen, Tailwind,
+// hazards,…) on field.attackerSide / field.defenderSide, NOT on the Field
+// itself. Passing { isReflect: true } at the top level is silently ignored —
+// the constructor only reads gameType, weather, terrain, the aura/ruin
+// flags and the two side objects — so screens used to have no effect at all
+// while the API's own schema advertised them. Verified against 0.11.0 source:
+// Side.isReflect / Side.isLightScreen are read from the nested objects.
+//
+// Callers (the standalone page, the chat model via TOOL_SCHEMAS, anyone
+// reading API.md) are told the flat shape, so it is accepted here and moved
+// to where calc actually looks. An explicitly nested side object always wins
+// over the flat key, so nothing that worked before changes behaviour.
+//
+// Screens belong to the side being attacked; a flat isReflect therefore means
+// "the defender is behind a Reflect". Tailwind and Helping Hand are the
+// attacker's, and are only set when the caller nests them.
+// ---------------------------------------------------------------------------
+
+// Side conditions a caller may reasonably name at the top level of `field`.
+const DEFENDER_SIDE_FLAGS = [
+  'isReflect', 'isLightScreen', 'isAuroraVeil', 'isSR', 'spikes',
+  'steelsurge', 'vinelash', 'wildfire', 'cannonade', 'volcalith',
+  'isSeeded', 'isSaltCured', 'isProtected', 'isForesight',
+];
+const ATTACKER_SIDE_FLAGS = [
+  'isTailwind', 'isHelpingHand', 'isFlowerGift', 'isFriendGuard',
+  'isBattery', 'isPowerSpot', 'isSteelySpirit', 'isPowerTrick',
+];
+
+/**
+ * Build the calc.Field for a request's `field`, normalising flat side
+ * conditions onto the side objects calc actually reads.
+ * calc.Field is constructed once and its Side objects are filled in place —
+ * calculate() clones the field, so a plain-object return would break on
+ * field.clone(). Nested attackerSide/defenderSide objects win over flat keys.
+ * @param {object} field  raw body.field
+ * @returns {calc.Field}
+ */
+function buildField(field) {
+  const f = new calc.Field(field);
+
+  for (const flag of DEFENDER_SIDE_FLAGS) {
+    if (field[flag] !== undefined && field.defenderSide?.[flag] === undefined) {
+      f.defenderSide[flag] = field[flag];
+    }
+  }
+  for (const flag of ATTACKER_SIDE_FLAGS) {
+    if (field[flag] !== undefined && field.attackerSide?.[flag] === undefined) {
+      f.attackerSide[flag] = field[flag];
+    }
+  }
+  return f;
+}
 
 function buildPokemon(gen, spec) {
   return new calc.Pokemon(gen, spec.name, {
