@@ -3357,7 +3357,15 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
           if (it.is_choice) badges.push('<span class="tr-badge">Choice</span>');
           if (it.is_berry) badges.push('<span class="tr-badge">Berry</span>');
           if (it.is_mega_stone) badges.push('<span class="tr-badge ok">Mega Stone</span>');
-          (it.categories || []).forEach(function (c) { badges.push('<span class="tr-badge">' + escAttr(titleOf(String(c))) + '</span>'); });
+          (it.categories || []).forEach(function (c) {
+            // categories are {category, detail} objects; show the category name
+            // as a badge and the detail (which species/types it applies to) as
+            // a sub-line, rather than stringifying the whole object.
+            var cname = (c && (c.category || c)) || "";
+            var cdetail = (c && c.detail) || "";
+            if (!cname) return;
+            badges.push('<span class="tr-badge"' + (cdetail ? ' title="' + escAttr(cdetail) + '"' : "") + '>' + escAttr(String(cname).replace(/_/g, " ").replace(/\b\w/g, function (ch) { return ch.toUpperCase(); })) + '</span>');
+          });
           return '<div class="tr-card"><h4>' + escAttr(it.name) + ' ' + badges.join(" ") + '</h4>' +
             '<div class="desc">' + escAttr(it.short_desc || "") + '</div>' +
             (it.description && it.description !== it.short_desc
@@ -7194,13 +7202,26 @@ async function toggleForms(btn) {
     ["", "All"], ["general", "General"], ["games", "Games"],
     ["anime", "Anime"], ["manga", "Manga"], ["tcg", "TCG"], ["competitive", "Competitive"],
   ];
-  /** First paragraphs of a wiki chunk, table markup dropped. */
+  /** First paragraphs of a wiki chunk, table markup and the leading
+   *  Bulbapedia section breadcrumb ("Article \u2192 Section \u2192 Subsection")
+   *  dropped, so the preview starts with prose rather than a path. */
   function lorePreview(text) {
     var paras = String(text || "").split(/\n\s*\n/).filter(function (p) {
       var t = p.trim();
       return t && !/^[|\-]/.test(t) && !/^#{1,4}\s/.test(t);
     });
+    // drop a leading breadcrumb line (contains \u2192 and is short)
+    if (paras.length && paras[0].includes("\u2192") && paras[0].trim().length < 120) paras.shift();
     return paras.slice(0, 2).join("\n\n").slice(0, 600);
+  }
+  /** A human-readable label for a wiki hit: the deepest section name, falling
+   *  back to the article title. All sections of one article share the title,
+   *  so the title alone makes every row look identical. */
+  function loreLabel(r) {
+    var sec = String(r.section || "").split("\u2192").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (sec.length > 1) return sec[sec.length - 1];   // deepest section, e.g. "Mega Garchomp"
+    if (sec.length === 1) return sec[0];
+    return String(r.title || "Untitled").replace(/ \(Pok\u00e9mon\)$/, "");
   }
   async function toggleLore(btn) {
     var card = btn.closest(".dexcard"), box = card && card.querySelector(".lore");
@@ -7251,9 +7272,12 @@ async function toggleForms(btn) {
     });
     host.innerHTML = uniq.map(function (r, i) {
       var preview = lorePreview(r.text);
+      // show the domain badge only when it adds information (not "general",
+      // which is the default and redundant on a species card)
+      var showDomain = r.domain && r.domain !== "general";
       return '<details class="lore-hit"' + (i === 0 ? " open" : "") + '>' +
-        '<summary>' + escAttr(r.title || "Untitled") +
-          (r.domain ? ' <span class="tr-badge">' + escAttr(r.domain) + '</span>' : "") + '</summary>' +
+        '<summary>' + escAttr(loreLabel(r)) +
+          (showDomain ? ' <span class="tr-badge">' + escAttr(r.domain) + '</span>' : "") + '</summary>' +
         '<div class="lore-body">' + escAttr(preview || String(r.text || "").slice(0, 300)) + '</div>' +
         (r.url ? '<div class="lore-src"><a href="' + escAttr(r.url) + '" target="_blank" rel="noopener noreferrer">Bulbapedia</a>' +
           (r.section ? ' <span class="pc">' + escAttr(String(r.section).split("\u2192").pop().trim()) + '</span>' : "") + '</div>' : "") +
