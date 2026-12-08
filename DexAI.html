@@ -1274,6 +1274,10 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
   border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
 .loc-where { color:var(--ink); }
 @media (max-width:520px) { .loc-row { flex-direction:column; gap:2px; } .loc-games { min-width:0; } }
+/* form-exclusive learnset move highlight */
+.learn-row.learn-fx { border-left: 3px solid var(--accent); background: var(--accent-bg); }
+.learn-row.learn-fx .mvname::after { content: " \u2605"; color: var(--accent); font-size: 10px; }
+
 /* ===== lore panel (dex card) ===== */
 .dexcard .lore { grid-column:1/-1; border-top:1px solid var(--line); padding-top:11px; font-size:12px; }
 .lore-results { display:flex; flex-direction:column; gap:7px; margin-top:8px; }
@@ -7597,6 +7601,47 @@ async function toggleForms(btn) {
       return;
     }
     var methods = d.methods || {};
+    /* Form-change merge: if this species is a form-change of another
+       (Rotom-Heat, Deoxys-Attack, Castform-Sun, etc.), its own learnset
+       is often just 1 reminder move while the base has the full list.
+       Fetch the base, merge moves inline (form-exclusive moves stay in
+       their method group sorted by level/etc.), and highlight them.
+       Regional forms (-Alola, -Galar, -Hisui, -Paldea) are EXCLUDED:
+       those are distinct species with genuinely different learnsets. */
+    var REGIONAL_RE = /-(alola|galar|hisui|paldea)$/i;
+    var baseName = card.__probe && card.__probe.dex && card.__probe.dex.base_species;
+    var isRegional = REGIONAL_RE.test(card.__name);
+    var formExclusive = {};  // moveNameLower -> true, for highlighting
+    if (baseName && baseName !== card.__name && !isRegional) {
+      var baseD = await fetchTool("/learnset", { species: baseName, gen: gen }, 20000);
+      if (baseD && baseD.found !== false && baseD.methods) {
+        /* Collect moves unique to this form (not in the base) */
+        var baseMoves = {};
+        Object.keys(baseD.methods).forEach(function (m) {
+          (baseD.methods[m] || []).forEach(function (x) { baseMoves[String(x.move).toLowerCase()] = 1; });
+        });
+        Object.keys(methods).forEach(function (m) {
+          (methods[m] || []).forEach(function (x) {
+            if (!baseMoves[String(x.move).toLowerCase()]) formExclusive[String(x.move).toLowerCase()] = 1;
+          });
+        });
+        /* Merge base + form moves into one methods object, tagged */
+        var merged = {};
+        Object.keys(baseD.methods).forEach(function (m) { merged[m] = (baseD.methods[m] || []).slice(); });
+        Object.keys(methods).forEach(function (m) {
+          if (!merged[m]) merged[m] = [];
+          (methods[m] || []).forEach(function (x) {
+            var k = String(x.move).toLowerCase();
+            if (!baseMoves[k]) merged[m].push(x);  // only add form-exclusive
+          });
+        });
+        /* Sort level-up by level within each group */
+        if (merged["level-up"]) merged["level-up"].sort(function (a, b) { return (a.level || 0) - (b.level || 0); });
+        methods = merged;
+        var formCount = Object.keys(formExclusive).length;
+        d.total_moves = (baseD.total_moves || 0) + formCount;
+      }
+    }
     // seed the move cache so every row gets a type pill + hover context
     Object.keys(methods).forEach(function (m) {
       (methods[m] || []).forEach(function (x) {
@@ -7619,7 +7664,10 @@ async function toggleForms(btn) {
           '<summary>' + escAttr(label) + ' <span class="pc">' + list.length + '</span></summary>' +
           '<div class="mv learn-list">' + list.map(function (x) {
             var lvl = m === "level-up" ? (x.level ? "Lv " + x.level : "Evo") : "";
-            return '<div class="learn-row" data-mv="' + escAttr(String(x.move || "").toLowerCase()) + '">' +
+            var mvKey = String(x.move || "").toLowerCase();
+            var isFx = formExclusive[mvKey] ? " learn-fx" : "";
+            return '<div class="learn-row' + isFx + '" data-mv="' + escAttr(mvKey) + '"' +
+              (isFx ? ' title="Exclusive to ' + escAttr(card.__name) + '"' : "") + '>' +
               (lvl ? '<span class="lvl">' + escAttr(lvl) + '</span>' : "") +
               moveRow(x.move, { type: x.type, category: x.category, base_power: x.power }) + '</div>';
           }).join("") + '</div></details>';
