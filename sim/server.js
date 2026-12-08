@@ -18,12 +18,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useState } from 'react';
-
-export function DexAIPanel() {
-  // Your code here
-}
-
 'use strict';
 
 const express = require('express');
@@ -292,17 +286,57 @@ const ATTACKER_SIDE_FLAGS = [
   'isBattery', 'isPowerSpot', 'isSteelySpirit', 'isPowerTrick',
 ];
 
+// Valid values per @smogon/calc 0.11 (data/interface.ts). An unrecognised
+// weather or terrain name used to be silently ignored, so a typo produced a
+// 0-damage or un-boosted result that looked like a real calculation. Matching
+// is case-insensitive and whitespace-tolerant (a caller typing "sun" or
+// " heavy rain " means the same weather); the canonical spelling is what
+// calc sees, resolved here.
+const VALID_WEATHER = [
+  'Sand', 'Sun', 'Rain', 'Hail', 'Snow',
+  'Harsh Sunshine', 'Heavy Rain', 'Strong Winds',
+];
+const VALID_TERRAIN = ['Electric', 'Grassy', 'Psychic', 'Misty'];
+
+/** Case/space-insensitive match of a value against a valid list; null if none. */
+function matchValid(value, valid) {
+  const v = String(value).trim().toLowerCase();
+  return valid.find((x) => x.toLowerCase() === v) || null;
+}
+
 /**
  * Build the calc.Field for a request's `field`, normalising flat side
- * conditions onto the side objects calc actually reads.
+ * conditions onto the side objects calc actually reads, and rejecting
+ * weather/terrain names calc does not know.
  * calc.Field is constructed once and its Side objects are filled in place —
  * calculate() clones the field, so a plain-object return would break on
  * field.clone(). Nested attackerSide/defenderSide objects win over flat keys.
  * @param {object} field  raw body.field
  * @returns {calc.Field}
+ * @throws {Error} with a .status of 400 for an unknown weather/terrain name
  */
 function buildField(field) {
-  const f = new calc.Field(field);
+  let weather = field.weather, terrain = field.terrain;
+  if (weather !== undefined) {
+    const m = matchValid(weather, VALID_WEATHER);
+    if (!m) {
+      const err = new Error(`unknown weather "${weather}" (valid: ${VALID_WEATHER.join(', ')})`);
+      err.status = 400;
+      throw err;
+    }
+    weather = m;
+  }
+  if (terrain !== undefined) {
+    const m = matchValid(terrain, VALID_TERRAIN);
+    if (!m) {
+      const err = new Error(`unknown terrain "${terrain}" (valid: ${VALID_TERRAIN.join(', ')})`);
+      err.status = 400;
+      throw err;
+    }
+    terrain = m;
+  }
+
+  const f = new calc.Field({ ...field, weather, terrain });
 
   for (const flag of DEFENDER_SIDE_FLAGS) {
     if (field[flag] !== undefined && field.defenderSide?.[flag] === undefined) {
