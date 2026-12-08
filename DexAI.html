@@ -1543,6 +1543,7 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
           <button class="tool-tab" data-tool="type">Types</button>
           <button class="tool-tab" data-tool="usage">Usage rankings</button>
           <button class="tool-tab" data-tool="items">Items</button>
+          <button class="tool-tab" data-tool="stats">Stat calc</button>
         </div>
         <div class="tool-body" id="tool-body">
           <div class="tool-panel" data-panel="type" hidden>
@@ -1595,6 +1596,18 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
                 <div class="tf-field"><label>Move</label><input id="calc-move" list="dl-calc-moves" autocomplete="off" placeholder="Kowtow Cleave"></div>
                 <div class="tf-field tf-narrow"><label>Gen</label><input id="calc-gen" type="number" value="9"></div>
               </div>
+              <div class="tf-section">Field conditions</div>
+              <div class="tf-row">
+                <div class="tf-field"><label>Weather</label><select id="calc-weather"><option value="">None</option><option value="Sun">Sun</option><option value="Rain">Rain</option><option value="Sand">Sand</option><option value="Snow">Snow</option><option value="Harsh Sunshine">Harsh Sunshine</option><option value="Heavy Rain">Heavy Rain</option><option value="Strong Winds">Strong Winds</option></select></div>
+                <div class="tf-field"><label>Terrain</label><select id="calc-terrain"><option value="">None</option><option value="Electric">Electric</option><option value="Grassy">Grassy</option><option value="Psychic">Psychic</option><option value="Misty">Misty</option></select></div>
+                <div class="tf-field"><label>Game type</label><select id="calc-gametype"><option value="Singles">Singles</option><option value="Doubles">Doubles</option></select></div>
+              </div>
+              <div class="tf-row">
+                <label class="pdx-toggle"><input type="checkbox" id="calc-reflect"> Reflect (defender)</label>
+                <label class="pdx-toggle"><input type="checkbox" id="calc-lightscreen"> Light Screen (defender)</label>
+                <label class="pdx-toggle"><input type="checkbox" id="calc-auroraveil"> Aurora Veil (defender)</label>
+                <label class="pdx-toggle"><input type="checkbox" id="calc-tailwind"> Tailwind (attacker)</label>
+              </div>
               <div class="tf-row" style="gap:8px">
                 <button class="tf-run" id="calc-run">Calculate</button>
                 <button class="btn ghost" id="calc-swap" type="button" title="Swap attacker and defender names, items and natures">⇄ Swap sides</button>
@@ -1635,6 +1648,31 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               </div>
             </div>
             <div class="tool-result" id="items-result"></div>
+          </div>
+
+          <div class="tool-panel" data-panel="stats" hidden>
+            <div class="toolform">
+              <p class="tf-hint">Reverse stat calculation: given a species, level, nature and one or more observed stats, find which EV/IV combinations produce them. Pure client-side math — no server call.</p>
+              <div class="tf-row">
+                <div class="tf-field"><label>Species</label><input id="sc-species" list="dl-species" autocomplete="off" placeholder="Garchomp"></div>
+                <div class="tf-field tf-narrow"><label>Level</label><input id="sc-level" type="number" value="100" min="1" max="100"></div>
+                <div class="tf-field"><label>Nature</label><select id="sc-nature"><option value="">— any —</option></select></div>
+              </div>
+              <div class="tf-section">Observed stats (leave blank to skip)</div>
+              <div class="tf-row">
+                <div class="tf-field tf-narrow"><label>HP</label><input id="sc-hp" type="number" placeholder="—"></div>
+                <div class="tf-field tf-narrow"><label>Atk</label><input id="sc-atk" type="number" placeholder="—"></div>
+                <div class="tf-field tf-narrow"><label>Def</label><input id="sc-def" type="number" placeholder="—"></div>
+                <div class="tf-field tf-narrow"><label>SpA</label><input id="sc-spa" type="number" placeholder="—"></div>
+                <div class="tf-field tf-narrow"><label>SpD</label><input id="sc-spd" type="number" placeholder="—"></div>
+                <div class="tf-field tf-narrow"><label>Spe</label><input id="sc-spe" type="number" placeholder="—"></div>
+              </div>
+              <div class="tf-row" style="gap:8px">
+                <button class="tf-run" id="sc-run" type="button">Calculate</button>
+                <span class="mu-hint" id="sc-status"></span>
+              </div>
+            </div>
+            <div class="tool-result" id="sc-result"></div>
           </div>
         </div>
       </div>
@@ -3281,6 +3319,18 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
       /* damage calc nests its names, so title-case them in place */
       b.attacker.name = titleCase(b.attacker.name);
       b.defender.name = titleCase(b.defender.name);
+      /* Field conditions: weather, terrain, game type, and side conditions.
+         The sim's buildField() accepts flat keys and routes them to the
+         correct side object; nested attackerSide/defenderSide also works. */
+      var field = {};
+      var w = evStr("calc-weather"); if (w) field.weather = w;
+      var t = evStr("calc-terrain"); if (t) field.terrain = t;
+      var gt = evStr("calc-gametype"); if (gt && gt !== "Singles") field.gameType = gt;
+      if ($("calc-reflect") && $("calc-reflect").checked) field.isReflect = true;
+      if ($("calc-lightscreen") && $("calc-lightscreen").checked) field.isLightScreen = true;
+      if ($("calc-auroraveil") && $("calc-auroraveil").checked) field.isAuroraVeil = true;
+      if ($("calc-tailwind") && $("calc-tailwind").checked) field.isTailwind = true;
+      if (Object.keys(field).length) b.field = field;
       var data = await fetchTool("/calc_damage", b);
       if (data && data.error) {
         var ra = await resolveSpecies(b.attacker.name), rd = await resolveSpecies(b.defender.name);
@@ -3374,6 +3424,86 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
             (it.mega_evolves ? '<div class="tr-kv"><b>Mega Evolves:</b> ' + escAttr(it.mega_evolves) + '</div>' : "") +
             '</div>';
         }).join("");
+    }
+
+    /* ---- Stat calculator (reverse stat calc, pure client-side) ----
+       Given species + level + nature + observed stat(s), brute-force which
+       EV/IV combinations produce them. Uses an IV-aware formula (realStat()
+       hardcodes 31 IVs, which is fine for damage calcs but wrong here — we
+       are solving FOR the IV). No server call. */
+    var scNatureSel = $("sc-nature");
+    if (scNatureSel) {
+      // NATURE_MOD is in this closure; NLIST lives in the r20 module scope.
+      Object.keys(NATURE_MOD).forEach(function (n) {
+        var o = document.createElement("option");
+        o.value = titleCase(n); o.textContent = titleCase(n); scNatureSel.appendChild(o);
+      });
+    }
+    var scBtn = $("sc-run");
+    if (scBtn) scBtn.addEventListener("click", runStatCalc);
+    async function runStatCalc() {
+      var out = $("sc-result"), status = $("sc-status");
+      if (!out) return;
+      var species = titleCase(evStr("sc-species") || "");
+      var level = evNum("sc-level") || 100;
+      var nature = evStr("sc-nature") || "";
+      if (!species) { out.innerHTML = trErr("Enter a species name."); return; }
+      status.textContent = "looking up base stats\u2026";
+      out.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
+      var r = await resolveSpecies(species);
+      if (!r.ok) { out.innerHTML = trErr("Could not resolve \u201c" + escAttr(species) + "\u201d."); status.textContent = ""; return; }
+      var d = r.probe && r.probe.dex;
+      var base = d && d.base_stats;
+      if (!base) { out.innerHTML = trErr("No base stats returned for " + escAttr(r.name) + "."); status.textContent = ""; return; }
+      status.textContent = "";
+      var observed = {};
+      STAT_KEYS.forEach(function (k) {
+        var v = evNum("sc-" + k);
+        if (v != null && v > 0) observed[k] = v;
+      });
+      if (!Object.keys(observed).length) { out.innerHTML = trErr("Enter at least one observed stat."); return; }
+      function statWithIV(baseStat, iv, ev, lvl, nm) {
+        return Math.floor((Math.floor((2 * baseStat + iv + Math.floor(ev / 4)) * lvl / 100) + 5) * nm);
+      }
+      var natures = nature ? [nature] : Object.keys(NATURE_MOD).map(function (n) { return titleCase(n); });
+      var results = [];
+      STAT_KEYS.forEach(function (k) {
+        if (!observed[k]) return;
+        var target = observed[k], matches = [];
+        natures.forEach(function (nat) {
+          var nm = natureMult(nat, k);
+          for (var iv = 0; iv <= 31; iv++) {
+            for (var ev = 0; ev <= 252; ev += 4) {
+              var s = statWithIV(base[k], iv, ev, level, nm);
+              if (s === target) { matches.push({ nature: nat, iv: iv, ev: ev }); break; }
+              if (s > target) break;
+            }
+          }
+        });
+        var seen = {}, uniq = [];
+        matches.forEach(function (m) {
+          var key = m.nature + ":" + m.ev;
+          if (!seen[key] || m.iv < seen[key].iv) seen[key] = m;
+        });
+        uniq = Object.keys(seen).map(function (k2) { return seen[k2]; });
+        uniq.sort(function (a, b) { return (a.nature < b.nature ? -1 : 1) || a.ev - b.ev; });
+        results.push({ stat: k, target: target, base: base[k], matches: uniq.slice(0, 10) });
+      });
+      if (!results.length) { out.innerHTML = trErr("No stats to calculate."); return; }
+      out.innerHTML = '<div class="tr-card"><h4>' + escAttr(r.name) + ' &middot; Level ' + level +
+        (nature ? ' &middot; ' + escAttr(nature) : ' &middot; any nature') + '</h4>' +
+        results.map(function (res) {
+          return '<div class="tr-kv" style="margin-top:8px"><b>' + STAT_LONG[res.stat] + ' ' + res.target +
+            '</b> <span class="pc">(base ' + res.base + ')</span></div>' +
+            (res.matches.length
+              ? '<table class="tr-table"><tr><th>Nature</th><th>EVs</th><th>IVs</th></tr>' +
+                res.matches.map(function (m) {
+                  return '<tr><td>' + escAttr(m.nature) + '</td><td class="num">' + m.ev +
+                    '</td><td class="num">' + m.iv + '</td></tr>';
+                }).join("") + '</table>'
+              : '<div class="tr-note">No EV/IV combination at level ' + level + ' produces exactly ' + res.target + '.</div>');
+        }).join("") +
+        '<div class="tr-note">First matching EV spread per nature (lowest IV shown; any IV \u2265 that value also works at the same EV). HP uses a different formula and is not solved here.</div></div>';
     }
   }
 
