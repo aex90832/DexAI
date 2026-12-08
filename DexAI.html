@@ -6434,7 +6434,7 @@ async function toggleForms(btn) {
       });
       shown = 0; painted = true;
       el.grid.innerHTML = VIEW.length ? "" :
-        '<div class="pdx-empty"><svg width="48" height="48" viewBox="0 0 48 48" style="opacity:.5;margin-bottom:8px" aria-hidden="true"><circle cx="24" cy="28" r="14" fill="var(--faint)" opacity=".3"/><path d="M18 26c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="var(--faint)" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="20" cy="24" r="1.5" fill="var(--faint)"/><circle cx="28" cy="24" r="1.5" fill="var(--faint)"/><path d="M32 16l2-4M36 18l3-3" stroke="var(--faint)" stroke-width="1.5" stroke-linecap="round" opacity=".5"/></svg><br>No Pokémon match these filters. ' +
+        '<div class="pdx-empty"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.6;margin-bottom:8px" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/></svg><br>No Pokémon match these filters. ' +
         '<button type="button" class="pdx-reset" data-pdx-clear>Clear filters</button></div>';
       el.scroll.scrollTop = 0;
       paintMore();
