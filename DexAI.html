@@ -154,6 +154,10 @@
     --bubble:#ffffff; --bubble-you:#d6e9ff;
     --glow:0 0 0 1px rgba(28,78,146,.12), 0 8px 22px rgba(20,60,120,.10);
   }
+  /* 3.3: smooth theme transition */
+  body, .pane, .dexcard, .bubble, .tr-card, .tile, .pdx-tile, dialog, .bottombar, .rail {
+    transition: background-color .25s ease, color .25s ease, border-color .25s ease;
+  }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; }
   body {
@@ -394,7 +398,8 @@
   .bar .track { display:block; height:6px; border-radius:99px; background:var(--field);
                 overflow:hidden; border:1px solid var(--line); }
   .bar .fill { display:block; height:100%; border-radius:99px;
-               background:linear-gradient(90deg,var(--accent),var(--accent-2)); }
+               background:linear-gradient(90deg,var(--accent),var(--accent-2));
+               transition: width .4s ease-out; }
   .bar .v { font-family:ui-monospace,Menlo,monospace; font-variant-numeric:tabular-nums;
             color:var(--ink); text-align:right; }
   .bar.total { margin-top:3px; padding-top:4px; border-top:1px dashed var(--line); color:var(--ink); }
@@ -1295,6 +1300,16 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
 .dexcard .learn .learn-group > summary .pc { margin-left:auto; font-family:ui-monospace,Menlo,monospace;
   font-size:10.5px; color:var(--faint); font-weight:600; }
 .dexcard .learn .learn-group .learn-list { max-height:320px; margin:0 8px 8px; }
+/* ===== 3.1: skeleton shimmer ===== */
+@keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+.pdx-skel { pointer-events:none; }
+.pdx-skel .pdx-ph { background:linear-gradient(90deg,var(--field) 25%,var(--card) 50%,var(--field) 75%);
+  background-size:200% 100%; animation:shimmer 1.4s ease-in-out infinite; }
+.pdx-skel-line { display:block; height:10px; border-radius:5px; margin-top:6px; width:80%;
+  background:linear-gradient(90deg,var(--field) 25%,var(--card) 50%,var(--field) 75%);
+  background-size:200% 100%; animation:shimmer 1.4s ease-in-out infinite; }
+.pdx-skel-line.short { width:50%; animation-delay:.2s; }
+@media (prefers-reduced-motion:reduce) { .pdx-skel .pdx-ph, .pdx-skel-line { animation:none; } }
 </style>
 </head>
 <body data-view="ask">
@@ -1340,6 +1355,8 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
       <div data-foldable="assist">
         <div class="mini">Recent lookups</div>
         <div class="recent" id="recent"><span style="font-size:12px;color:var(--faint)">Nothing yet — search or ask something.</span></div>
+        <div class="mini">Pinned</div>
+        <div class="tiles" id="pinned"></div>
         <div class="mini">Suggested</div>
         <div class="tiles" id="rail-tiles"></div>
         <div class="mini">AI Recommendations</div>
@@ -1736,6 +1753,21 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
   <button class="nav-b" data-view="tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M18.5 7H20M4 17h4M11.5 17H20"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="9.5" cy="17" r="2.2"/></svg>
     Tool Lab</button>
 </nav>
+
+<!-- 3.5: offline banner -->
+<div id="offline-banner" class="err" style="position:fixed;top:0;left:0;right:0;z-index:999;border-radius:0;text-align:center;padding:8px 16px;display:none" role="alert">You\u2019re offline \u2014 showing cached data. Reconnecting\u2026</div>
+
+<!-- 3.9: Command palette -->
+<dialog id="cmdk" aria-label="Quick open" style="padding:0;border:1px solid var(--line-2);border-radius:14px;
+background:var(--panel);color:var(--ink);width:min(520px,calc(100% - 32px));max-height:60vh;overflow:hidden;
+box-shadow:0 24px 70px rgba(0,0,0,.6)">
+  <div style="padding:12px 14px;border-bottom:1px solid var(--line)">
+    <input id="cmdk-q" type="text" placeholder="Search species, tools, or actions…" 
+autocomplete="off" style="width:100%;background:var(--field);border:1px solid var(--line);border-radius:9px;
+padding:10px 12px;font:inherit;font-size:14px;color:var(--ink)" aria-label="Command palette search">
+  </div>
+  <div id="cmdk-results" style="overflow-y:auto;max-height:calc(60vh - 60px);padding:6px"></div>
+</dialog>
 
 <!-- SETTINGS: API address, model endpoint, Appearance (Rotom icons) -->
 <dialog id="panel" class="panel" aria-labelledby="panel-title">
@@ -2889,6 +2921,30 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
                 d.innerHTML = '<span class="lbl">Sources:</span>' + links.slice(0, 6).join(" · ");
                 m.stack.appendChild(d);
               }
+            }
+            /* 3.4: tint the bubble border with the primary type of the single
+               species this answer centered on. */
+            if (names.length === 1 && card && card.__types && card.__types[0]) {
+              var tc = TYPE_COLORS[String(card.__types[0]).toLowerCase()];
+              if (tc) bubble.style.borderLeftColor = tc;
+            }
+            /* 3.8: contextual follow-up chips */
+            if (names.length >= 1) {
+              var sp = names[0];
+              var followUps = [
+                "What are " + sp + "\u2019s best teammates?",
+                "How does " + sp + " compare to similar Pokémon?",
+                "Show me " + sp + "\u2019s competitive sets."
+              ];
+              var chipRow = document.createElement("div");
+              chipRow.className = "chips"; chipRow.style.marginTop = "8px"; chipRow.style.justifyContent = "flex-start";
+              followUps.slice(0, 3).forEach(function (q) {
+                var b = document.createElement("button");
+                b.className = "chip"; b.type = "button"; b.textContent = q;
+                b.onclick = function () { ask(q); };
+                chipRow.appendChild(b);
+              });
+              m.stack.appendChild(chipRow);
             }
             say("Answer ready."); scroll();
           } else if (ev === "error") { fail(bubble, data.message || "The server reported an error."); }
@@ -4891,7 +4947,7 @@ async function resolveSpecies(raw) {
     card.className = "dexcard";
     card.innerHTML = '<div class="art">' + art(String(name || "?"), IMG[name], artH || 88) + "</div>" +
       '<div><h4>' + esc(name) + '</h4><div class="lbl2">Looking up…</div></div>' +
-      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
+      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button><button class="cbtn" type="button" data-pin title="Pin to rail">☆</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
       '<div class="more" hidden><div class="more-body"></div></div>';
     return card;
   }
@@ -5115,7 +5171,7 @@ var probe = res.probe || {};
             : "") +
           noteHtml +
         "</div>" +
-        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
+        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button><button class="cbtn" type="button" data-pin title="Pin to rail">☆</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
         '<div class="more" hidden><div class="more-body"></div></div>';
 
       card.__name = name;
@@ -5696,6 +5752,31 @@ async function toggleForms(btn) {
     }).join("") : '<span style="font-size:12px;color:var(--faint)">Nothing yet — search or ask something.</span>';
   }
 
+  /* ===== 3.6: Pinned species ===== */
+  var PINNED = "pokedex_pinned";
+  function getPinned() {
+    try { var p = JSON.parse(localStorage.getItem(PINNED) || "[]"); return Array.isArray(p) ? p : []; }
+    catch (e) { return []; }
+  }
+  function togglePin(name) {
+    if (!name) return;
+    var p = getPinned();
+    var ix = p.findIndex(function (x) { return x.name === name; });
+    if (ix >= 0) p.splice(ix, 1);
+    else { if (p.length >= 5) p.shift(); p.push({ name: name, img: IMG[name] || "" }); }
+    try { localStorage.setItem(PINNED, JSON.stringify(p)); } catch (e) {}
+    renderPinned();
+  }
+  function renderPinned() {
+    var host = $("pinned");
+    if (!host) return;
+    var p = getPinned();
+    host.innerHTML = p.length ? p.map(function (x) {
+      return '<button class="tile" data-species="' + escAttr(x.name) + '" title="Unpin ' + escAttr(x.name) + '">' +
+        art(x.name, x.img || IMG[x.name], 40) + '<b>' + escAttr(x.name) + '</b></button>';
+    }).join("") : '<span style="font-size:11px;color:var(--faint)">Pin species from any card (\u2606 button).</span>';
+  }
+
   /* ===================== view / stage switching ===================== */
   function showStage(which) {
     var chat = document.getElementById("chat-view");
@@ -5814,6 +5895,8 @@ async function toggleForms(btn) {
     if (lob) { toggleLocations(lob); return; }
     var rob = e.target.closest("[data-lore]");
     if (rob) { toggleLore(rob); return; }
+    var pinb = e.target.closest("[data-pin]");
+    if (pinb) { var pc = pinb.closest(".dexcard"); if (pc && pc.__name) togglePin(pc.__name); return; }
     /* sprite dock: still / animated / shiny */
     var spb = e.target.closest("[data-spx]");
     if (spb) {
@@ -6060,9 +6143,13 @@ async function toggleForms(btn) {
   window.addEventListener("resize", syncViewport);
   window.addEventListener("orientationchange", function () { setTimeout(syncViewport, 120); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { checkHealth(); syncViewport(); } });
-  window.addEventListener("online", checkHealth);
+  window.addEventListener("online", function () {
+    var ob = $("offline-banner"); if (ob) ob.style.display = "none";
+    checkHealth();
+  });
   window.addEventListener("offline", function () {
     led.className = "led"; subtitle.textContent = "offline — waiting for connection";
+    var ob = $("offline-banner"); if (ob) ob.style.display = "block";
   });
   window.addEventListener("pagehide", function () { if (controller) controller.abort(); });
 
@@ -6343,7 +6430,7 @@ async function toggleForms(btn) {
       });
       shown = 0; painted = true;
       el.grid.innerHTML = VIEW.length ? "" :
-        '<div class="pdx-empty">No Pokémon match these filters. ' +
+        '<div class="pdx-empty"><svg width="48" height="48" viewBox="0 0 48 48" style="opacity:.5;margin-bottom:8px" aria-hidden="true"><circle cx="24" cy="28" r="14" fill="var(--faint)" opacity=".3"/><path d="M18 26c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="var(--faint)" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="20" cy="24" r="1.5" fill="var(--faint)"/><circle cx="28" cy="24" r="1.5" fill="var(--faint)"/><path d="M32 16l2-4M36 18l3-3" stroke="var(--faint)" stroke-width="1.5" stroke-linecap="round" opacity=".5"/></svg><br>No Pokémon match these filters. ' +
         '<button type="button" class="pdx-reset" data-pdx-clear>Clear filters</button></div>';
       el.scroll.scrollTop = 0;
       paintMore();
@@ -6434,7 +6521,10 @@ async function toggleForms(btn) {
     /** Loading / error placeholder for the grid. */
     function paintState() {
       if (loading || !loadErr) {
-        el.grid.innerHTML = '<div class="pdx-empty">Loading the Pokédex…</div>';
+        // 3.1: shimmer skeleton tiles instead of plain text
+        var skel = '';
+        for (var si = 0; si < 24; si++) skel += '<div class="pdx-tile pdx-skel"><span class="pdx-ph"></span><span class="pdx-skel-line"></span><span class="pdx-skel-line short"></span></div>';
+        el.grid.innerHTML = '<div class="pdx-grid">' + skel + '</div>';
         el.count.textContent = "Loading…";
         return;
       }
@@ -7754,6 +7844,57 @@ async function toggleForms(btn) {
     };
   })();
 
+  /* ===== 3.9: Command palette (Ctrl/Cmd+K) ===== */
+  var cmdkOpen = false;
+  function openCmdK() {
+    var d = $("cmdk"); if (!d) return;
+    cmdkOpen = true;
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+    var q = $("cmdk-q"); q.value = ""; renderCmdK(""); q.focus();
+  }
+  function closeCmdK() {
+    var d = $("cmdk"); if (!d) return;
+    cmdkOpen = false;
+    if (d.open && d.close) d.close(); else d.removeAttribute("open");
+  }
+  function renderCmdK(query) {
+    var host = $("cmdk-results"); if (!host) return;
+    var q = query.trim().toLowerCase();
+    var items = [];
+    var actions = [
+      { label: "Go to Pokédex", run: function() { goNav("dex"); } },
+      { label: "Go to Team Builder", run: function() { goNav("team"); } },
+      { label: "Go to Tool Lab", run: function() { goNav("tools"); } },
+      { label: "Toggle theme", run: function() { $("btn-theme").click(); } },
+      { label: "New conversation", run: function() { $("btn-new").click(); } },
+    ];
+    actions.forEach(function (a) { if (!q || a.label.toLowerCase().indexOf(q) >= 0) items.push(a); });
+    if (q.length >= 2) {
+      var names = (typeof dexGrid !== "undefined" && dexGrid) ? dexGrid.names() : [];
+      var cands = fuzzyCandidates(q, names).slice(0, 8);
+      cands.forEach(function (c) { items.push({ label: c.name, run: function() { openDexCard(c.name); } }); });
+    }
+    if (!items.length) { host.innerHTML = '<div style="padding:12px;color:var(--faint);font-size:13px">No matches.</div>'; return; }
+    host.innerHTML = items.slice(0, 12).map(function (it, i) {
+      return '<button type="button" data-cmdk="' + i + '" style="display:block;width:100%;text-align:left;'
+        + 'padding:8px 10px;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer;border-radius:7px">'
+        + escAttr(it.label) + '</button>';
+    }).join("");
+    [].forEach.call(host.querySelectorAll("[data-cmdk]"), function (btn) {
+      btn.onclick = function () {
+        var ix = +btn.getAttribute("data-cmdk");
+        closeCmdK();
+        items[ix].run();
+      };
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); cmdkOpen ? closeCmdK() : openCmdK(); }
+    if (e.key === "Escape" && cmdkOpen) { e.preventDefault(); closeCmdK(); }
+  });
+  var cmdkQ = $("cmdk-q");
+  if (cmdkQ) cmdkQ.addEventListener("input", function () { renderCmdK(cmdkQ.value); });
+
   /* ============================== boot ============================== */
   /* one shared surface for the hover-note / shiny module further down, so it
      uses the same API address, colours and escaping instead of its own copies */
@@ -7791,6 +7932,7 @@ async function toggleForms(btn) {
   })();
   $("team-input").placeholder = TEAM_PLACEHOLDER;
   renderRecent();
+  renderPinned();
   restore();
   setView("ask");
   setQuick(!history.length);
