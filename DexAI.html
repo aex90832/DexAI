@@ -1544,6 +1544,8 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
           <button class="tool-tab" data-tool="usage">Usage rankings</button>
           <button class="tool-tab" data-tool="items">Items</button>
           <button class="tool-tab" data-tool="stats">Stat calc</button>
+          <button class="tool-tab" data-tool="evplan">Speed planner</button>
+          <button class="tool-tab" data-tool="checklist">Switch-in check</button>
         </div>
         <div class="tool-body" id="tool-body">
           <div class="tool-panel" data-panel="type" hidden>
@@ -1673,6 +1675,47 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               </div>
             </div>
             <div class="tool-result" id="sc-result"></div>
+          </div>
+
+          <div class="tool-panel" data-panel="evplan" hidden>
+            <div class="toolform">
+              <p class="tf-hint">Speed planner: what EV investment does this Pokémon need to outspeed a threshold?</p>
+              <div class="tf-row">
+                <div class="tf-field"><label>My Pokémon</label><input id="ev-species" list="dl-species" autocomplete="off" placeholder="Garchomp"></div>
+                <div class="tf-field"><label>Level</label><input id="ev-level" type="number" value="100" min="1" max="100"></div>
+                <div class="tf-field"><label>Nature</label><select id="ev-nature"><option value="Jolly">Jolly (+Spe)</option><option value="Timid">Timid (+Spe)</option><option value="Adamant">Adamant</option><option value="Modest">Modest</option><option value="">Neutral</option></select></div>
+                <div class="tf-field tf-narrow"><label>Item</label><select id="ev-item"><option value="">None</option><option value="Choice Scarf">Choice Scarf</option><option value="Quick Claw">Quick Claw</option><option value="Iron Ball">Iron Ball</option><option value="Macho Brace">Macho Brace</option></select></div>
+              </div>
+              <div class="tf-section">Speed threshold</div>
+              <div class="tf-row">
+                <div class="tf-field"><label>Target Speed</label><input id="ev-target" type="number" placeholder="e.g. 130"></div>
+                <div class="tf-field"><label>- or foe -</label><input id="ev-foe" list="dl-species" autocomplete="off" placeholder="species"></div>
+                <div class="tf-field tf-narrow"><label>Foe lvl</label><input id="ev-foe-level" type="number" value="50" min="1" max="100"></div>
+                <div class="tf-field tf-narrow"><label>Foe nature</label><select id="ev-foe-nature"><option value="Jolly">Jolly</option><option value="Timid">Timid</option><option value="">Neutral</option></select></div>
+              </div>
+              <div class="tf-row" style="gap:8px">
+                <button class="tf-run" id="ev-run" type="button">Plan</button>
+                <label class="pdx-toggle"><input type="checkbox" id="ev-tailwind"> Tailwind (×1.5)</label>
+                <label class="pdx-toggle"><input type="checkbox" id="ev-trickroom"> Trick Room</label>
+              </div>
+            </div>
+            <div class="tool-result" id="ev-result"></div>
+          </div>
+
+          <div class="tool-panel" data-panel="checklist" hidden>
+            <div class="toolform">
+              <p class="tf-hint">Switch-in checklist: paste both teams, pick a switch-in, see threats ranked by damage.</p>
+              <div class="tf-row">
+                <div class="tf-field" style="flex:2"><label>Your team</label><textarea id="chk-mine" rows="5" class="tf-textarea" placeholder="Showdown export..."></textarea></div>
+                <div class="tf-field" style="flex:2"><label>Opponent team</label><textarea id="chk-theirs" rows="5" class="tf-textarea" placeholder="Showdown export..."></textarea></div>
+              </div>
+              <div class="tf-row">
+                <div class="tf-field"><label>Switch in</label><select id="chk-who"><option value="">- pick -</option></select></div>
+                <div class="tf-field tf-narrow"><label>Gen</label><input id="chk-gen" type="number" value="9" min="1" max="9"></div>
+                <div class="tf-field" style="align-self:flex-end"><button class="tf-run" id="chk-run" type="button">Check threats</button></div>
+              </div>
+            </div>
+            <div class="tool-result" id="chk-result"></div>
           </div>
         </div>
       </div>
@@ -3504,6 +3547,227 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               : '<div class="tr-note">No EV/IV combination at level ' + level + ' produces exactly ' + res.target + '.</div>');
         }).join("") +
         '<div class="tr-note">First matching EV spread per nature (lowest IV shown; any IV \u2265 that value also works at the same EV). HP uses a different formula and is not solved here.</div></div>';
+    }
+/* ---- Speed / EV planner ----
+       "What's the minimum Speed investment to outspeed X?" Solves for the
+       lowest EV spread that beats a target, accounting for nature, item
+       modifiers, Tailwind, and Trick Room. Pure client-side. */
+    var evBtn = $("ev-run");
+    if (evBtn) evBtn.addEventListener("click", runEvPlan);
+    async function runEvPlan() {
+      var out = $("ev-result");
+      if (!out) return;
+      var species = titleCase(evStr("ev-species") || "");
+      var level = evNum("ev-level") || 100;
+      var nature = evStr("ev-nature") || "";
+      var item = evStr("ev-item") || "";
+      var targetSpeed = evNum("ev-target");
+      var foeName = evStr("ev-foe") || "";
+      var foeLevel = evNum("ev-foe-level") || 50;
+      var foeNature = evStr("ev-foe-nature") || "";
+      var tailwind = $("ev-tailwind") && $("ev-tailwind").checked;
+      var trickRoom = $("ev-trickroom") && $("ev-trickroom").checked;
+
+      if (!species) { out.innerHTML = trErr("Enter your Pokémon."); return; }
+      if (!targetSpeed && !foeName) { out.innerHTML = trErr("Enter a target Speed or pick a foe."); return; }
+
+      out.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
+
+      // Resolve our species to get base Speed
+      var r = await resolveSpecies(species);
+      if (!r.ok) { out.innerHTML = trErr("Could not resolve \u201c" + escAttr(species) + "\u201d."); return; }
+      var baseSpe = r.probe && r.probe.dex && r.probe.dex.base_stats && r.probe.dex.base_stats.spe;
+      if (!baseSpe) { out.innerHTML = trErr("No base Speed for " + escAttr(r.name) + "."); return; }
+
+      // Determine target speed
+      var target = targetSpeed;
+      var targetLabel = "";
+      if (!target && foeName) {
+        var fr = await resolveSpecies(foeName);
+        if (!fr.ok) { out.innerHTML = trErr("Could not resolve foe \u201c" + escAttr(foeName) + "\u201d."); return; }
+        var foeBaseSpe = fr.probe && fr.probe.dex && fr.probe.dex.base_stats && fr.probe.dex.base_stats.spe;
+        if (!foeBaseSpe) { out.innerHTML = trErr("No base Speed for foe " + escAttr(fr.name) + "."); return; }
+        var foeNm = foeNature ? natureMult(foeNature, "spe") : 1.0;
+        // Assume foe has max EVs (252) and 31 IVs — the standard competitive assumption
+        target = Math.floor((Math.floor((2 * foeBaseSpe + 31 + 63) * foeLevel / 100) + 5) * foeNm);
+        targetLabel = escAttr(fr.name) + " (base " + foeBaseSpe + ", lvl " + foeLevel +
+          (foeNature ? ", " + escAttr(foeNature) : ", neutral") + ", 252 EVs/31 IVs)";
+      } else {
+        targetLabel = "target Speed " + target;
+      }
+
+      // Item modifier on Speed
+      var itemMod = 1.0;
+      var itemNote = "";
+      if (item === "Choice Scarf") { itemMod = 1.5; itemNote = "Choice Scarf ×1.5"; }
+      else if (item === "Iron Ball" || item === "Macho Brace") { itemMod = 0.5; itemNote = escAttr(item) + " ×0.5"; }
+      else if (item === "Quick Claw") { itemNote = "Quick Claw: 20% chance to move first regardless of Speed"; }
+
+      // Tailwind
+      var twMod = tailwind ? 1.5 : 1.0;
+
+      // Solve: find lowest EV (0-252, step 4) at 31 IVs that beats target
+      var nm = nature ? natureMult(nature, "spe") : 1.0;
+      function statWith(base, iv, ev, lvl, natureMod, itemM, twM) {
+        return Math.floor((Math.floor((2 * base + iv + Math.floor(ev / 4)) * lvl / 100) + 5) * natureMod * itemM * twM);
+      }
+
+      var solutions = [];
+      for (var ev = 0; ev <= 252; ev += 4) {
+        var s = statWith(baseSpe, 31, ev, level, nm, itemMod, twMod);
+        if (s > target) {
+          solutions.push({ ev: ev, speed: s });
+          break; // first EV that beats target
+        }
+      }
+      // Also show what 0 EVs and 252 EVs give for context
+      var at0 = statWith(baseSpe, 31, 0, level, nm, itemMod, twMod);
+      var at252 = statWith(baseSpe, 31, 252, level, nm, itemMod, twMod);
+
+      // Trick Room note
+      var trNote = trickRoom ? '<div class="tr-disclaimer">Trick Room is active: speed order is inverted. The values below show raw Speed; in Trick Room, SLOWER Pokémon move first. "Outspeed" becomes "outslowness."</div>' : "";
+
+      if (!solutions.length) {
+        out.innerHTML = '<div class="tr-card"><h4>' + escAttr(r.name) + ' &middot; Level ' + level + '</h4>' +
+          '<div class="tr-note">Even at 252 EVs' + (nature ? ' ' + escAttr(nature) : '') +
+          (itemNote ? ' with ' + itemNote : '') + (tailwind ? ' with Tailwind' : '') +
+          ', Speed is only ' + at252 + ' — not enough to beat ' + targetLabel + ' (' + target + ').</div></div>';
+        return;
+      }
+
+      var sol = solutions[0];
+      out.innerHTML = '<div class="tr-card good"><h4>' + escAttr(r.name) + ' &middot; Level ' + level +
+        (nature ? ' &middot; ' + escAttr(nature) : '') + ' &middot; Base Spe ' + baseSpe + '</h4>' +
+        trNote +
+        '<div class="tr-hero">' + sol.ev + ' EVs <small>minimum to beat ' + target + '</small></div>' +
+        '<div class="tr-kv" style="margin-top:8px">' +
+          '<span><b>Your Speed at ' + sol.ev + ' EVs:</b> ' + sol.speed + '</span>' +
+          '<span><b>Target:</b> ' + targetLabel + '</span>' +
+          '<span><b>At 0 EVs:</b> ' + at0 + '</span>' +
+          '<span><b>At 252 EVs:</b> ' + at252 + '</span>' +
+          (itemNote ? '<span><b>Item:</b> ' + itemNote + '</span>' : '') +
+          (tailwind ? '<span><b>Tailwind:</b> ×1.5 applied</span>' : '') +
+        '</div>' +
+        '<div class="tr-note">Assumes 31 IVs. ' +
+          (sol.ev === 0 ? 'Already fast enough at 0 EVs.' :
+           sol.ev <= 32 ? 'Nearly free — barely any investment needed.' :
+           sol.ev >= 244 ? 'Requires near-max investment.' :
+           'Moderate investment.') +
+        '</div></div>';
+    }
+
+    /* ---- Switch-in checklist ----
+       Pick a Pokémon from your team, see what on the opponent's team
+       threatens it — ranked by best damage %. Uses /calc_damage for every
+       attacker/move pair against the switch-in. Reuses parseTeam() and
+       speciesInfo() from the Team Builder. */
+    var chkRun = $("chk-run");
+    if (chkRun) chkRun.addEventListener("click", runChecklist);
+    // Populate the "switch in" dropdown when either textarea changes
+    $("chk-mine").addEventListener("input", function () {
+      var team = parseTeam($("chk-mine").value);
+      var sel = $("chk-who");
+      sel.innerHTML = '<option value="">— pick a Pokémon —</option>' +
+        team.map(function (t, i) { return '<option value="' + i + '">' + escAttr(t.nick || t.species) + '</option>'; }).join("");
+    });
+    async function runChecklist() {
+      var out = $("chk-result");
+      if (!out) return;
+      var mine = parseTeam($("chk-mine").value);
+      var theirs = parseTeam($("chk-theirs").value);
+      var idx = $("chk-who").value;
+      var gen = evNum("chk-gen") || 9;
+      if (!mine.length) { out.innerHTML = trErr("Paste your team first."); return; }
+      if (!theirs.length) { out.innerHTML = trErr("Paste the opponent's team."); return; }
+      if (idx === "") { out.innerHTML = trErr("Pick which of your Pokémon to check."); return; }
+      var target = mine[+idx];
+      if (!target) { out.innerHTML = trErr("Invalid selection."); return; }
+
+      out.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
+
+      // Get target's info (types, stats)
+      var tInfo = await speciesInfo(target.species);
+      if (!tInfo || !tInfo.types) { out.innerHTML = trErr("Could not load data for " + escAttr(target.species) + "."); return; }
+
+      // For each opponent, find their best damaging move vs our target
+      var threats = [];
+      for (var i = 0; i < theirs.length; i++) {
+        var foe = theirs[i];
+        var fInfo = await speciesInfo(foe.species);
+        if (!fInfo) continue;
+        // Get the foe's moves (from team text or best set)
+        var foeMoves = (foe.moves || []).map(firstOpt).filter(Boolean);
+        if (!foeMoves.length) {
+          var best = await bestSet(foe.species);
+          foeMoves = (best.moves || []).map(firstOpt).filter(Boolean);
+        }
+        if (!foeMoves.length) continue;
+
+        // Find the best move damage against our target
+        var bestPct = 0, bestMove = "", bestKO = "";
+        for (var m = 0; m < foeMoves.length && m < 4; m++) {
+          var mv = foeMoves[m];
+          var rec = MOVE_CACHE[mv.toLowerCase()];
+          // Skip known status moves, but DON'T skip unknown moves — the move
+          // might just not be cached yet. The server's calc_damage will return
+          // 0 damage for status moves anyway (no base power), so attempting
+          // the calc is safe and avoids silently missing real threats.
+          if (rec && catKey(rec) === "status") continue;
+          try {
+            var body = {
+              gen: gen,
+              attacker: { name: (fInfo.name || foe.species), level: 100,
+                item: foe.item ? firstOpt(foe.item) : undefined,
+                ability: foe.ability ? firstOpt(foe.ability) : undefined,
+                nature: foe.nature || undefined,
+                evs: foe.evs || {} },
+              defender: { name: (tInfo.name || target.species), level: 100,
+                evs: target.evs || {} },
+              move: { name: mv }
+            };
+            var d = await fetchTool("/calc_damage", body);
+            if (d && d.percent_range && d.percent_range[1] > bestPct) {
+              bestPct = d.percent_range[1];
+              bestMove = mv;
+              bestKO = d.ko_chance || "";
+            }
+          } catch (e) { /* skip this move */ }
+        }
+        if (bestPct > 0) {
+          threats.push({
+            name: fInfo.name || foe.species,
+            move: bestMove,
+            pct: bestPct,
+            ko: bestKO,
+            types: fInfo.types || [],
+            speed: fInfo.stats ? fInfo.stats.spe : 0,
+          });
+        }
+      }
+
+      // Sort by damage descending
+      threats.sort(function (a, b) { return b.pct - a.pct; });
+
+      if (!threats.length) {
+        out.innerHTML = '<div class="tr-card good"><h4>' + escAttr(tInfo.name || target.species) + '</h4>' +
+          '<div class="tr-note">No damaging moves found on the opponent\'s team against this Pokémon. ' +
+          'It may be a safe switch-in (check types manually for immunities).</div></div>';
+        return;
+      }
+
+      out.innerHTML = '<div class="tr-card"><h4>Threats to ' + escAttr(tInfo.name || target.species) +
+        ' <span class="tr-badge">' + (tInfo.types || []).map(typePill).join("") + '</span></h4>' +
+        '<table class="tr-table"><tr><th>Opponent</th><th>Best move</th><th>Max %</th><th>KO</th><th>Speed</th></tr>' +
+        threats.map(function (t) {
+          var severity = t.pct >= 100 ? "bad" : t.pct >= 50 ? "warn" : "";
+          return '<tr><td>' + escAttr(t.name) + ' ' + (t.types || []).map(function(tp){ return typePill(tp); }).join("") + '</td>' +
+            '<td>' + escAttr(t.move) + '</td>' +
+            '<td class="num"><span class="tr-badge ' + severity + '">' + t.pct.toFixed(0) + '%</span></td>' +
+            '<td>' + escAttr(t.ko || "—") + '</td>' +
+            '<td class="num">' + t.speed + '</td></tr>';
+        }).join("") + '</table>' +
+        '<div class="tr-note">Best single-hit damage per opponent at level 100, using each set as written. ' +
+        'Does not account for switching predictions, priority, or setup turns.</div></div>';
     }
   }
 
