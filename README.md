@@ -31,6 +31,11 @@ you already run. Skip the ones that don't apply
 
 ## Updates
 
+### [2026-12-08]
+* **FIX:** `/calc_damage` field conditions actually apply now. Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind and the other per-side conditions were documented but silently ignored — they belong on the side objects `@smogon/calc` reads, and were being passed at the top level. The flat shape the API documents is accepted and routed correctly; an explicitly nested `attackerSide` / `defenderSide` object still works and wins on conflict.
+* **FIX:** An unknown `weather` or `terrain` name in `/calc_damage` used to be ignored, so a typo returned a 0-damage or un-boosted result that looked like a real calculation. These now return 400 with the list of valid values. Matching is case-insensitive and ignores surrounding whitespace (`"sun"` and `" heavy rain "` resolve to the canonical spelling).
+* **FIX:** `sim/server.js` began with a pasted React component stub. Its `import` made Node read this CommonJS file as an ES module, so a fresh `npm install` and container start failed immediately with `ERR_MODULE_NOT_FOUND: react`. Removed; the sim starts cleanly again.
+
 ### [2026-12-06]
 * **SECURITY:** `/chat` no longer sends the container's `OPENAI_API_KEY` to a `base_url` supplied in the request. The key is only attached when the request targets the configured endpoint; overriding `base_url` without your own key now sends the request unauthenticated (keyless local servers keep working).
 * **SECURITY:** `base_url` values in `/chat` and `/models_proxy` are validated: http(s) only, and loopback / link-local (cloud-metadata) addresses are rejected. Private LAN addresses remain allowed. New optional `PROXY_ALLOWED_HOSTS` env var restricts these endpoints to an explicit list of hostnames.
