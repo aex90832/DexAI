@@ -32,8 +32,7 @@ you already run. Skip the ones that don't apply
 ## Updates
 
 ### [2026-12-08]
-* **FIX:** `/calc_damage` field conditions actually apply now. Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind and the other per-side conditions were documented but silently ignored — they belong on the side objects `@smogon/calc` reads, and were being passed at the top level. The flat shape the API documents is accepted and routed correctly; an explicitly nested `attackerSide` / `defenderSide` object still works and wins on conflict.
-* **FIX:** An unknown `weather` or `terrain` name in `/calc_damage` used to be ignored, so a typo returned a 0-damage or un-boosted result that looked like a real calculation. These now return 400 with the list of valid values. Matching is case-insensitive and ignores surrounding whitespace (`"sun"` and `" heavy rain "` resolve to the canonical spelling).
+* **NEW:** The damage calculator now models battle-in-progress field conditions. Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind and the other per-side conditions can be set on a calculation — previously they were documented but silently ignored, so a "through Reflect" number was really the un-screened one. Weather and terrain were already supported and are unchanged; `attackerSide` / `defenderSide` can also be set explicitly for full control. A bad weather or terrain name is now rejected with the list of valid values instead of quietly returning an unmodified calculation.
 * **FIX:** `sim/server.js` began with a pasted React component stub. Its `import` made Node read this CommonJS file as an ES module, so a fresh `npm install` and container start failed immediately with `ERR_MODULE_NOT_FOUND: react`. Removed; the sim starts cleanly again.
 
 ### [2026-12-06]

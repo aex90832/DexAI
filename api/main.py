@@ -2625,8 +2625,18 @@ async def _sim_post(path: str, payload: dict) -> dict:
     try:
         async with httpx.AsyncClient(timeout=60.0) as c:
             r = await c.post(f"{SIM_URL}{path}", json=payload)
-            if r.status_code >= 500:
-                raise HTTPException(502, f"pokedex-sim error: {r.text[:300]}")
+            if r.status_code >= 400:
+                # The sim rejects bad input with 400 and a specific message
+                # (e.g. an unknown weather name). Forwarding only 5xx used to
+                # turn those into a 200 wrapping the sim's error body, so the
+                # API looked like it accepted the request. Pass the status and
+                # the sim's own message through instead.
+                try:
+                    detail = r.json().get("error") or r.text[:300]
+                except Exception:
+                    detail = r.text[:300]
+                status = 502 if r.status_code >= 500 else r.status_code
+                raise HTTPException(status, f"pokedex-sim: {detail}")
             return r.json()
     except httpx.RequestError as e:
         raise HTTPException(
