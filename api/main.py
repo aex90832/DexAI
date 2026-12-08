@@ -2607,6 +2607,11 @@ def query_items(req: QueryItemsRequest):
         "results": [
             {
                 "id": r["id"], "name": r["name"], "short_desc": r["short_desc"],
+                # The full effect text, included so a free-text match against
+                # the long description (the query searches short_desc OR
+                # description) is visible to the caller rather than looking
+                # like a spurious result. Null when the dex has no long text.
+                "description": r["description"],
                 "is_choice": bool(r["is_choice"]), "is_berry": bool(r["is_berry"]),
                 "is_mega_stone": r["mega_evolves"] is not None,
                 "mega_evolves": r["mega_evolves"],

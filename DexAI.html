@@ -1269,6 +1269,32 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
   border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
 .loc-where { color:var(--ink); }
 @media (max-width:520px) { .loc-row { flex-direction:column; gap:2px; } .loc-games { min-width:0; } }
+/* ===== lore panel (dex card) ===== */
+.dexcard .lore { grid-column:1/-1; border-top:1px solid var(--line); padding-top:11px; font-size:12px; }
+.lore-results { display:flex; flex-direction:column; gap:7px; margin-top:8px; }
+.lore-hit { background:var(--field); border:1px solid var(--line); border-radius:9px; padding:7px 10px; }
+.lore-hit > summary { cursor:pointer; font-size:12.5px; font-weight:600; color:var(--ink);
+  list-style:none; display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.lore-hit > summary::-webkit-details-marker { display:none; }
+.lore-hit > summary::before { content:"\25B8"; color:var(--faint); font-size:10px; transition:transform .15s; }
+.lore-hit[open] > summary::before { transform:rotate(90deg); }
+.lore-hit > summary .tr-badge { font-size:9.5px; padding:1px 6px; }
+.lore-body { margin-top:7px; font-size:12px; line-height:1.6; color:var(--dim);
+  white-space:pre-wrap; overflow-wrap:anywhere; }
+.lore-src { margin-top:6px; font-size:10.5px; color:var(--faint); display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+.lore-src a { color:var(--blue); text-decoration:none; } .lore-src a:hover { text-decoration:underline; }
+.lore-src .pc { color:var(--faint); }
+/* grouped learnset (Moves tab) */
+.dexcard .learn .learn-group { border:1px solid var(--line); border-radius:9px; margin-bottom:6px;
+  background:var(--field); overflow:hidden; }
+.dexcard .learn .learn-group > summary { cursor:pointer; padding:7px 10px; font-size:12px; font-weight:700;
+  color:var(--ink); list-style:none; display:flex; align-items:center; gap:8px; }
+.dexcard .learn .learn-group > summary::-webkit-details-marker { display:none; }
+.dexcard .learn .learn-group > summary::before { content:"\25B8"; color:var(--faint); font-size:10px; transition:transform .15s; }
+.dexcard .learn .learn-group[open] > summary::before { transform:rotate(90deg); }
+.dexcard .learn .learn-group > summary .pc { margin-left:auto; font-family:ui-monospace,Menlo,monospace;
+  font-size:10.5px; color:var(--faint); font-weight:600; }
+.dexcard .learn .learn-group .learn-list { max-height:320px; margin:0 8px 8px; }
 </style>
 </head>
 <body data-view="ask">
@@ -1516,6 +1542,7 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
           <button class="tool-tab active" data-tool="calc">Damage</button>
           <button class="tool-tab" data-tool="type">Types</button>
           <button class="tool-tab" data-tool="usage">Usage rankings</button>
+          <button class="tool-tab" data-tool="items">Items</button>
         </div>
         <div class="tool-body" id="tool-body">
           <div class="tool-panel" data-panel="type" hidden>
@@ -1589,6 +1616,25 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               <button class="tf-run" id="usage-run">Get stats</button>
             </div>
             <div class="tool-result" id="usage-result"></div>
+          </div>
+
+          <div class="tool-panel" data-panel="items" hidden>
+            <div class="toolform">
+              <p class="tf-hint">Browse or filter held items. The effect text comes from the dex; hover any item name elsewhere on the page for the same note.</p>
+              <div class="tf-row" id="items-filters">
+                <button type="button" class="pdx-chip" data-itemf="is_choice" aria-pressed="false">Choice</button>
+                <button type="button" class="pdx-chip" data-itemf="is_berry" aria-pressed="false">Berries</button>
+                <button type="button" class="pdx-chip" data-itemf="is_mega_stone" aria-pressed="false">Mega Stones</button>
+                <button type="button" class="pdx-chip" data-itemf="category:type_boost" aria-pressed="false">Type-boost</button>
+                <button type="button" class="pdx-chip" data-itemf="category:stat_boost" aria-pressed="false">Stat-boost</button>
+              </div>
+              <div class="tf-row">
+                <div class="tf-field" style="flex:3"><label>Search effect text</label><input id="items-q" placeholder="e.g. burn, speed, restore" autocomplete="off"></div>
+                <div class="tf-field tf-narrow"><label>Limit</label><input id="items-limit" type="number" value="25" min="1" max="100"></div>
+                <div class="tf-field" style="align-self:flex-end"><button class="tf-run" id="items-run" type="button">Search</button></div>
+              </div>
+            </div>
+            <div class="tool-result" id="items-result"></div>
           </div>
         </div>
       </div>
@@ -3253,6 +3299,74 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
       if (b.species) out.innerHTML = await toolWithNames("/usage_stats", b, ["species"], renderUsageResult);
       else out.innerHTML = renderUsageResult(await fetchTool("/usage_stats", b));
     });
+
+    /* ---- Items browser (POST /query_items) ----
+       Filter chips are additive booleans plus one category choice; the free-text
+       box searches the effect description server-side. Results render one card
+       per item with its effect text and, for Mega Stones, what they evolve. */
+    var itemFilters = {};
+    var itemsHost = $("items-filters");
+    if (itemsHost) {
+      itemsHost.addEventListener("click", function (e) {
+        var chip = e.target.closest("[data-itemf]");
+        if (!chip) return;
+        var key = chip.getAttribute("data-itemf");
+        var on = chip.getAttribute("aria-pressed") === "true";
+        chip.setAttribute("aria-pressed", String(!on));
+        if (key.indexOf("category:") === 0) {
+          // categories are exclusive: one at a time. Clear the visual state of
+          // the OTHER category chips too, or both stay lit while only one is
+          // actually in the request.
+          delete itemFilters.category;
+          [].forEach.call(itemsHost.querySelectorAll("[data-itemf^='category:']"), function (other) {
+            if (other !== chip) other.setAttribute("aria-pressed", "false");
+          });
+          if (!on) itemFilters.category = key.slice("category:".length);
+        } else {
+          delete itemFilters[key];
+          if (!on) itemFilters[key] = true;
+        }
+        runItems();
+      });
+    }
+    var itemsQ = $("items-q"), itemsTimer = 0;
+    if (itemsQ) itemsQ.addEventListener("input", function () {
+      clearTimeout(itemsTimer); itemsTimer = setTimeout(runItems, 350);
+    });
+    var itemsBtn = $("items-run");
+    if (itemsBtn) itemsBtn.addEventListener("click", runItems);
+    async function runItems() {
+      var out = $("items-result");
+      if (!out) return;
+      var b = Object.assign({ limit: evNum("items-limit") || 25 }, itemFilters);
+      var q = evStr("items-q");
+      if (q) b.query = q;
+      var hasFilter = Object.keys(b).some(function (k) { return k !== "limit"; });
+      out.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
+      var d = await fetchTool("/query_items", b, 20000);
+      if (!d || d.error) { out.innerHTML = trErr((d && d.error) || "Item search failed."); return; }
+      var rows = d.results || [];
+      if (!rows.length) {
+        out.innerHTML = '<div class="tr-card">No items matched' + (hasFilter ? " these filters" : "") +
+          ' (' + (d.count || 0) + " total)." + (hasFilter ? " Clear a filter and try again." : "") + "</div>";
+        return;
+      }
+      out.innerHTML = '<div class="tr-note">' + (d.count || rows.length) + " item" + ((d.count || rows.length) === 1 ? "" : "s") + "</div>" +
+        rows.map(function (it) {
+          var badges = [];
+          if (it.is_choice) badges.push('<span class="tr-badge">Choice</span>');
+          if (it.is_berry) badges.push('<span class="tr-badge">Berry</span>');
+          if (it.is_mega_stone) badges.push('<span class="tr-badge ok">Mega Stone</span>');
+          (it.categories || []).forEach(function (c) { badges.push('<span class="tr-badge">' + escAttr(titleOf(String(c))) + '</span>'); });
+          return '<div class="tr-card"><h4>' + escAttr(it.name) + ' ' + badges.join(" ") + '</h4>' +
+            '<div class="desc">' + escAttr(it.short_desc || "") + '</div>' +
+            (it.description && it.description !== it.short_desc
+              ? '<details class="lore-hit"><summary>Full effect</summary><div class="lore-body">' + escAttr(it.description) + '</div></details>'
+              : "") +
+            (it.mega_evolves ? '<div class="tr-kv"><b>Mega Evolves:</b> ' + escAttr(it.mega_evolves) + '</div>' : "") +
+            '</div>';
+        }).join("");
+    }
   }
 
   /* ============ base stats, found by probing existing routes ============ */
@@ -4375,7 +4489,7 @@ async function resolveSpecies(raw) {
     card.className = "dexcard";
     card.innerHTML = '<div class="art">' + art(String(name || "?"), IMG[name], artH || 88) + "</div>" +
       '<div><h4>' + esc(name) + '</h4><div class="lbl2">Looking up…</div></div>' +
-      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div>' +
+      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
       '<div class="more" hidden><div class="more-body"></div></div>';
     return card;
   }
@@ -4599,7 +4713,7 @@ var probe = res.probe || {};
             : "") +
           noteHtml +
         "</div>" +
-        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div>' +
+        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
         '<div class="more" hidden><div class="more-body"></div></div>';
 
       card.__name = name;
@@ -5296,6 +5410,8 @@ async function toggleForms(btn) {
     if (fob) { toggleForms(fob); return; }
     var lob = e.target.closest("[data-locs]");
     if (lob) { toggleLocations(lob); return; }
+    var rob = e.target.closest("[data-lore]");
+    if (rob) { toggleLore(rob); return; }
     /* sprite dock: still / animated / shiny */
     var spb = e.target.closest("[data-spx]");
     if (spb) {
@@ -6959,6 +7075,21 @@ async function toggleForms(btn) {
   });
 
   /* ---------- Learnset tab on cards ---------- */
+  /* ---------- Moves tab: full grouped learnset (POST /learnset) ----------
+     Every move the species learns in a generation, grouped by how (level-up,
+     TM/machine, egg, event, tutor), each group collapsible. Replaces the old
+     level-up-only list plus a one-line "also learns X by Y" summary: the
+     /learnset endpoint already returns the grouped data, so the page can show
+     all of it instead of pointing at a search box. The "Can it learn…?"
+     checker stays — it answers a different question (a move NOT in this
+     generation's set) and queries /lookup with moves_to_check. */
+  var LEARN_METHOD_LABEL = {
+    "level-up": "Level up", machine: "TM / Machine", egg: "Egg move",
+    event: "Event", tutor: "Tutor", "dream world": "Dream World",
+    "virtual console": "Virtual Console",
+  };
+  /* level-up first, then the rest in a stable order */
+  var LEARN_METHOD_ORDER = ["level-up", "machine", "egg", "tutor", "event"];
   async function toggleLearn(btn) {
     var card = btn.closest(".dexcard"), box = card && card.querySelector(".learn");
     if (!box) return;
@@ -6967,28 +7098,55 @@ async function toggleForms(btn) {
     if (box.dataset.done) return;
     box.dataset.done = "1";
     box.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
-    var d = await fetchTool("/lookup", { name: card.__name, gen: card.__gen || 9, include_learnset: true });
-    var lv = (d && d.level_up_learnset) || [], other = (d && d.other_learn_methods) || {};
-    if (!lv.length && !Object.keys(other).length) { box.innerHTML = trErr((d && (d.error || d.hint)) || "No learnset data for this species."); return; }
-    lv.forEach(function (x) { var k = String(x.move || "").toLowerCase();
-      if (k && !MOVE_CACHE[k]) MOVE_CACHE[k] = { name: x.move, type: x.type, category: x.category, base_power: x.power, accuracy: x.accuracy, effect: x.effect }; });
-    box.innerHTML = '<div class="lbl2">Level-up moves' + (card.__gen ? " \u00b7 Gen " + card.__gen : "") + "</div>" +
-      '<div class="learn-check"><input type="search" placeholder="Can it learn\u2026? (any move)" aria-label="Check a move">' +
-      '<button type="button" class="cbtn" data-learn-check>Check</button><span class="lc-out"></span></div>' +
-      '<div class="mv learn-list">' + lv.map(function (x) {
-        return '<div class="learn-row"><span class="lvl">' + (x.level ? "Lv " + x.level : "Evo") + "</span>" +
-          moveRow(x.move, { type: x.type, category: x.category, base_power: x.power }) + "</div>";
-      }).join("") + "</div>" +
-      (Object.keys(other).length ? '<div class="learn-other">Also learns ' + Object.keys(other).map(function (k) {
-        return "<b>" + other[k] + "</b> by " + ({ tm: "TM", egg: "egg move", tutor: "tutor" }[k] || k); }).join(", ") +
-        " \u2014 use the box above to check a specific one.</div>" : "");
-    var inp = box.querySelector(".learn-check input");
-    inp.addEventListener("input", function () {
-      var q = inp.value.trim().toLowerCase();
-      [].forEach.call(box.querySelectorAll(".learn-row"), function (r) {
-        r.hidden = q && r.querySelector(".mvname").textContent.toLowerCase().indexOf(q) < 0;
+    var gen = card.__gen || 9;
+    var d = await fetchTool("/learnset", { species: card.__name, gen: gen }, 20000);
+    if (!d || d.found === false || !d.methods) {
+      box.innerHTML = trErr((d && (d.error || d.hint)) || "No learnset data for this species.");
+      return;
+    }
+    var methods = d.methods || {};
+    // seed the move cache so every row gets a type pill + hover context
+    Object.keys(methods).forEach(function (m) {
+      (methods[m] || []).forEach(function (x) {
+        var k = String(x.move || "").toLowerCase();
+        if (k && !MOVE_CACHE[k]) MOVE_CACHE[k] = { name: x.move, type: x.type, category: x.category, base_power: x.power, accuracy: x.accuracy, effect: x.effect };
       });
     });
+    var order = LEARN_METHOD_ORDER.filter(function (m) { return (methods[m] || []).length; })
+      .concat(Object.keys(methods).filter(function (m) { return (methods[m] || []).length && LEARN_METHOD_ORDER.indexOf(m) < 0; }));
+    if (!order.length) { box.innerHTML = trErr("No learnset data for this species in generation " + gen + "."); return; }
+
+    box.innerHTML = '<div class="sechead"><span class="lbl2">Learnset</span>' +
+      '<span class="usage">Gen ' + escAttr(gen) + ' &middot; ' + escAttr(d.total_moves || 0) + ' moves</span></div>' +
+      '<div class="learn-check"><input type="search" placeholder="Can it learn\u2026? (any move)" aria-label="Check a move">' +
+      '<button type="button" class="cbtn" data-learn-check>Check</button><span class="lc-out"></span></div>' +
+      order.map(function (m, i) {
+        var list = methods[m] || [];
+        var label = LEARN_METHOD_LABEL[m] || titleCase(m);
+        return '<details class="learn-group"' + (i === 0 ? " open" : "") + '>' +
+          '<summary>' + escAttr(label) + ' <span class="pc">' + list.length + '</span></summary>' +
+          '<div class="mv learn-list">' + list.map(function (x) {
+            var lvl = m === "level-up" ? (x.level ? "Lv " + x.level : "Evo") : "";
+            return '<div class="learn-row" data-mv="' + escAttr(String(x.move || "").toLowerCase()) + '">' +
+              (lvl ? '<span class="lvl">' + escAttr(lvl) + '</span>' : "") +
+              moveRow(x.move, { type: x.type, category: x.category, base_power: x.power }) + '</div>';
+          }).join("") + '</div></details>';
+      }).join("");
+
+    var inp = box.querySelector(".learn-check input");
+    var filterRows = function () {
+      var q = inp.value.trim().toLowerCase();
+      [].forEach.call(box.querySelectorAll(".learn-group"), function (g) {
+        var anyVisible = false;
+        [].forEach.call(g.querySelectorAll(".learn-row"), function (r) {
+          var hit = !q || r.getAttribute("data-mv").indexOf(q) >= 0;
+          r.hidden = !hit; if (hit) anyVisible = true;
+        });
+        g.hidden = !anyVisible;             // hide a group with no matches
+        if (q && anyVisible) g.open = true; // expand the groups that do
+      });
+    };
+    inp.addEventListener("input", filterRows);
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") box.querySelector("[data-learn-check]").click(); });
   }
   /**
@@ -7023,6 +7181,86 @@ async function toggleForms(btn) {
                    '<span class="loc-where">' + escAttr(en.location) + "</span></div>";
           }).join("") + "</div>";
       }).join("");
+  }
+
+  /* ---------- Lore panel (POST /search_wiki, entity-scoped) ----------
+     Bulbapedia prose about the species: biology, behaviour, game-data notes,
+     in the user's language rather than as structured fields. The search is
+     scoped to this species' articles (entity=), with a free-text box for
+     narrowing within them. Results are expandable: the API returns whole
+     article sections, most of which is table markup nobody reads linearly,
+     so each hit shows its first readable paragraph and expands on click. */
+  var LORE_DOMAINS = [
+    ["", "All"], ["general", "General"], ["games", "Games"],
+    ["anime", "Anime"], ["manga", "Manga"], ["tcg", "TCG"], ["competitive", "Competitive"],
+  ];
+  /** First paragraphs of a wiki chunk, table markup dropped. */
+  function lorePreview(text) {
+    var paras = String(text || "").split(/\n\s*\n/).filter(function (p) {
+      var t = p.trim();
+      return t && !/^[|\-]/.test(t) && !/^#{1,4}\s/.test(t);
+    });
+    return paras.slice(0, 2).join("\n\n").slice(0, 600);
+  }
+  async function toggleLore(btn) {
+    var card = btn.closest(".dexcard"), box = card && card.querySelector(".lore");
+    if (!box) return;
+    if (!box.hidden) { box.hidden = true; btn.classList.remove("on"); return; }
+    btn.classList.add("on"); box.hidden = false;
+    if (box.dataset.done) return;
+    box.dataset.done = "1";
+    box.innerHTML = '<div class="lbl2">Lore</div>' +
+      '<div class="learn-check"><input type="search" class="lore-q" placeholder="Narrow within ' + escAttr(card.__name || "this species") + '\u2026" aria-label="Search this species\'s articles">' +
+      '<select class="fmt-select lore-domain" aria-label="Content area">' +
+        LORE_DOMAINS.map(function (d) { return '<option value="' + d[0] + '">' + d[1] + '</option>'; }).join("") +
+      '</select><button type="button" class="cbtn" data-lore-go>Search</button></div>' +
+      '<div class="lore-results"><div class="tr-loading"><i></i><i></i><i></i></div></div>';
+    var run = function () {
+      var q = box.querySelector(".lore-q").value.trim();
+      var domain = box.querySelector(".lore-domain").value;
+      loadLore(box, card.__name, q, domain);
+    };
+    box.querySelector("[data-lore-go]").addEventListener("click", run);
+    box.querySelector(".lore-q").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); run(); }
+    });
+    box.querySelector(".lore-domain").addEventListener("change", run);
+    await loadLore(box, card.__name, "", "");
+  }
+  /** Fetch one entity-scoped wiki search and paint the results into the panel. */
+  async function loadLore(box, species, query, domain) {
+    var host = box.querySelector(".lore-results");
+    if (!host) return;
+    host.innerHTML = '<div class="tr-loading"><i></i><i></i><i></i></div>';
+    var body = { query: query || "overview biology behaviour", entity: species, limit: 8 };
+    if (domain) body.domain = domain;
+    var d = await fetchTool("/search_wiki", body, 20000);
+    if (!d || d.error) { host.innerHTML = trErr((d && d.error) || "Wiki search failed."); return; }
+    var rows = d.results || [];
+    if (!rows.length) {
+      host.innerHTML = '<div class="tr-note">No Bulbapedia articles matched' +
+        (domain ? " in the " + escAttr(domain) + " area" : "") + " for " + escAttr(species) + "." +
+        (d.data_date ? ' <span class="pc">Snapshot: ' + escAttr(String(d.data_date).slice(0, 10)) + '</span>' : "") + "</div>";
+      return;
+    }
+    /* de-dupe by title+section: the same article can surface twice */
+    var seen = {}, uniq = [];
+    rows.forEach(function (r) {
+      var k = (r.title || "") + "\u0000" + (r.section || "");
+      if (!seen[k]) { seen[k] = 1; uniq.push(r); }
+    });
+    host.innerHTML = uniq.map(function (r, i) {
+      var preview = lorePreview(r.text);
+      return '<details class="lore-hit"' + (i === 0 ? " open" : "") + '>' +
+        '<summary>' + escAttr(r.title || "Untitled") +
+          (r.domain ? ' <span class="tr-badge">' + escAttr(r.domain) + '</span>' : "") + '</summary>' +
+        '<div class="lore-body">' + escAttr(preview || String(r.text || "").slice(0, 300)) + '</div>' +
+        (r.url ? '<div class="lore-src"><a href="' + escAttr(r.url) + '" target="_blank" rel="noopener noreferrer">Bulbapedia</a>' +
+          (r.section ? ' <span class="pc">' + escAttr(String(r.section).split("\u2192").pop().trim()) + '</span>' : "") + '</div>' : "") +
+        '</details>';
+    }).join("") +
+    (d.data_date ? '<div class="tr-note">Wiki snapshot: ' + escAttr(String(d.data_date).slice(0, 10)) +
+      ' &middot; ' + escAttr(d.retrieval || "") + ' retrieval</div>' : "");
   }
 
   async function learnCheck(btn) {

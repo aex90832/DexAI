@@ -533,13 +533,28 @@ app.get('/dump/:gen', async (req, res) => {
 
     const items = [];
     for (const i of gen.items) {
+      // @pkmn/dex exposes Mega Stones as `megaStone` — a map of species to
+      // their Mega form ({ Charizard: 'Charizard-Mega-X' }). There is no
+      // `megaEvolves` field; reading it stored null for every stone, so the
+      // items table's mega_evolves column was always empty and the
+      // is_mega_stone filter could never match. Normalize to a readable
+      // string here (the API column is TEXT) and keep the raw map available.
+      const megaStone = i.megaStone || null;
+      let megaEvolves = null;
+      if (megaStone && typeof megaStone === "object") {
+        megaEvolves = Object.entries(megaStone)
+          .map(([species, forme]) => `${species} \u2192 ${forme}`)
+          .join(", ");
+      } else if (typeof megaStone === "string") {
+        megaEvolves = megaStone;
+      }
       items.push({
         id: i.id,
         name: i.name,
         num: i.num,
         short_desc: i.shortDesc,
         desc: i.desc,
-        mega_evolves: i.megaEvolves || null,
+        mega_evolves: megaEvolves,
         is_berry: !!i.isBerry,
         is_choice: !!i.isChoice,
       });
