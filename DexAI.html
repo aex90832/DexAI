@@ -1274,9 +1274,15 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
   border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
 .loc-where { color:var(--ink); }
 @media (max-width:520px) { .loc-row { flex-direction:column; gap:2px; } .loc-games { min-width:0; } }
+/* subtle pin star in card name row */
+.pin-star { background:none; border:0; cursor:pointer; color:var(--faint); font-size:14px;
+  padding:0 2px; margin-left:auto; opacity:.5; transition:opacity .15s, color .15s; line-height:1; }
+.pin-star:hover { opacity:1; color:var(--accent); }
+.pin-star.pinned { opacity:1; color:var(--accent); }
+
 /* form-exclusive learnset move highlight */
 .learn-row.learn-fx { border-left: 3px solid var(--accent); background: var(--accent-bg); }
-.learn-row.learn-fx .mvname::after { content: " \u2605"; color: var(--accent); font-size: 10px; }
+.learn-row.learn-fx .mvname::after { content: " ★"; color: var(--accent); font-size: 10px; }
 
 /* ===== lore panel (dex card) ===== */
 .dexcard .lore { grid-column:1/-1; border-top:1px solid var(--line); padding-top:11px; font-size:12px; }
@@ -4956,7 +4962,7 @@ async function resolveSpecies(raw) {
     card.className = "dexcard";
     card.innerHTML = '<div class="art">' + art(String(name || "?"), IMG[name], artH || 88) + "</div>" +
       '<div><h4>' + esc(name) + '</h4><div class="lbl2">Looking up…</div></div>' +
-      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button><button class="cbtn" type="button" data-pin title="Pin to rail">☆</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
+      '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
       '<div class="more" hidden><div class="more-body"></div></div>';
     return card;
   }
@@ -5169,7 +5175,7 @@ var probe = res.probe || {};
       card.innerHTML =
         '<div class="art">' + art(name, IMG[name], artH) + "</div>" +
         "<div>" +
-          '<div class="hd"><h4>' + esc(name) + "</h4>" + types.map(typePill).join("") + tierHtml + numHtml + "</div>" +
+          '<div class="hd"><h4>' + esc(name) + "</h4>" + types.map(typePill).join("") + tierHtml + numHtml + '<button class="pin-star" type="button" data-pin title="Pin to rail" aria-label="Pin to rail">☆</button></div>' +
           abilHtml +
           (bars || '<div class="lbl2" style="margin-top:7px">Base stats unavailable from the current endpoints</div>') +
           (buckets
@@ -5180,7 +5186,7 @@ var probe = res.probe || {};
             : "") +
           noteHtml +
         "</div>" +
-        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button><button class="cbtn" type="button" data-pin title="Pin to rail">☆</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
+        '<div class="cfoot"><button class="cbtn" type="button" data-expand>Competitive</button><button class="cbtn" type="button" data-evo>Evolution</button><button class="cbtn" type="button" data-forms>Forms</button><button class="cbtn" type="button" data-learn>Moves</button><button class="cbtn" type="button" data-locs>Locations</button><button class="cbtn" type="button" data-lore>Lore</button></div><div class="chain" hidden></div><div class="forms" hidden></div><div class="learn" hidden></div><div class="locs" hidden></div><div class="lore" hidden></div>' +
         '<div class="more" hidden><div class="more-body"></div></div>';
 
       card.__name = name;
@@ -5775,6 +5781,15 @@ async function toggleForms(btn) {
     else { if (p.length >= 5) p.shift(); p.push({ name: name, img: IMG[name] || "" }); }
     try { localStorage.setItem(PINNED, JSON.stringify(p)); } catch (e) {}
     renderPinned();
+    /* Update the star visual on any open card for this species */
+    var nowPinned = getPinned().some(function (x) { return x.name === name; });
+    [].forEach.call(document.querySelectorAll(".pin-star"), function (btn) {
+      var card = btn.closest(".dexcard");
+      if (card && card.__name === name) {
+        btn.classList.toggle("pinned", nowPinned);
+        btn.textContent = nowPinned ? "\u2605" : "\u2606";
+      }
+    });
   }
   function renderPinned() {
     var host = $("pinned");
@@ -7630,18 +7645,30 @@ async function toggleForms(btn) {
             if (!baseMoves[String(x.move).toLowerCase()]) formExclusive[String(x.move).toLowerCase()] = 1;
           });
         });
-        /* Merge base + form moves into one methods object, tagged */
+        /* Merge base + form moves into one methods object, tagged.",
+           Form-exclusive moves go into level-up at Lv 1 (they are effectively
+           learned at the start of this form), unless they already appear in the
+           base level-up list - then they stay in their original method group. */
         var merged = {};
         Object.keys(baseD.methods).forEach(function (m) { merged[m] = (baseD.methods[m] || []).slice(); });
+        if (!merged["level-up"]) merged["level-up"] = [];
+        var baseLevelUp = {};
+        (baseD.methods["level-up"] || []).forEach(function (x) { baseLevelUp[String(x.move).toLowerCase()] = 1; });
         Object.keys(methods).forEach(function (m) {
-          if (!merged[m]) merged[m] = [];
           (methods[m] || []).forEach(function (x) {
             var k = String(x.move).toLowerCase();
-            if (!baseMoves[k]) merged[m].push(x);  // only add form-exclusive
+            if (baseMoves[k]) return;  // not form-exclusive
+            if (m === "level-up" || baseLevelUp[k]) {
+              merged["level-up"].push(x);  // already level-up or in base level-up
+            } else {
+              /* Force into level-up at Lv 1 - form-exclusive moves are learned
+                 at the start of this form, not via TM/tutor/event */
+              merged["level-up"].push(Object.assign({}, x, { level: 1 }));
+            }
           });
         });
-        /* Sort level-up by level within each group */
-        if (merged["level-up"]) merged["level-up"].sort(function (a, b) { return (a.level || 0) - (b.level || 0); });
+        /* Sort level-up by level within the group */
+        merged["level-up"].sort(function (a, b) { return (a.level || 0) - (b.level || 0); });
         methods = merged;
         var formCount = Object.keys(formExclusive).length;
         d.total_moves = (baseD.total_moves || 0) + formCount;
