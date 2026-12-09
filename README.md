@@ -32,8 +32,22 @@ you already run. Skip the ones that don't apply
 ## Updates
 
 ### [2026-12-08]
-* **NEW:** The damage calculator now models battle-in-progress field conditions. Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind and the other per-side conditions can be set on a calculation — previously they were documented but silently ignored, so a "through Reflect" number was really the un-screened one. Weather and terrain were already supported and are unchanged; `attackerSide` / `defenderSide` can also be set explicitly for full control. A bad weather or terrain name is now rejected with the list of valid values instead of quietly returning an unmodified calculation.
-* **FIX:** `sim/server.js` began with a pasted React component stub. Its `import` made Node read this CommonJS file as an ES module, so a fresh `npm install` and container start failed immediately with `ERR_MODULE_NOT_FOUND: react`. Removed; the sim starts cleanly again.
+* **NEW:** Damage calculator field conditions: Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind, weather, terrain, and attacker/defender level inputs.
+* **NEW:** Lore tab on every dex card — entity-scoped Bulbapedia search with domain filters and expandable prose previews.
+* **NEW:** Full grouped learnset view (level-up, TM, egg, event, tutor) with cross-group filter. Form-change species auto-merge base learnset; form-exclusive moves highlighted inline.
+* **NEW:** Items browser in Tool Lab — filter by Choice, Berry, Mega Stone, type-boost, stat-boost, or free-text search.
+* **NEW:** Stat calculator — reverse stat calc from species, level, nature, and observed stats to EV/IV combinations.
+* **NEW:** Speed planner — minimum EVs to outspeed a target or foe, accounting for nature, items, Tailwind, and Trick Room.
+* **NEW:** Switch-in checklist — paste both teams, pick a switch-in, see threats ranked by damage %.
+* **NEW:** Command palette (Ctrl/Cmd+K) for fuzzy species search and section navigation.
+* **NEW:** Pinned species rail (up to 5, starred from card header). Recent lookups capped at 5 with show-more toggle.
+* **NEW:** Polish: follow-up chips after answers, type-tinted chat bubbles, skeleton shimmer, animated stat bars, theme transition, offline banner, Lucide empty-state icon, Pokéball sprite placeholder.
+* **FIX:** `sim/server.js` had a pasted React stub that broke fresh installs (`ERR_MODULE_NOT_FOUND: react`). Removed.
+* **FIX:** `/calc_damage` side conditions were silently ignored (passed at top level instead of nested on side objects). Now routed correctly.
+* **FIX:** Mega Stones never stored — sim read nonexistent `megaEvolves` instead of `megaStone`. Fixed; gen-6 yields 47 stones.
+* **FIX:** API forwarded sim 4xx errors as 200. Now forwards status and message.
+* **FIX:** Items badges rendered `[object Object]`. Fixed.
+* **FIX:** Lore panel showed identical titles for every section. Now shows deepest section name.
 
 ### [2026-12-06]
 * **SECURITY:** `/chat` no longer sends the container's `OPENAI_API_KEY` to a `base_url` supplied in the request. The key is only attached when the request targets the configured endpoint; overriding `base_url` without your own key now sends the request unauthenticated (keyless local servers keep working).
