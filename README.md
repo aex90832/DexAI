@@ -12,14 +12,16 @@ whatever the model hallucinates. Supports desktop and mobile.
 **Note:** DexAI is an unofficial, non-commercial fan project. Not affiliated with Nintendo or The Pokémon Company. See [Disclaimer & License](#license--disclaimer) below.
 
 
-<img width="959" height="471" alt="DexAI-00" src="https://github.com/user-attachments/assets/7053fb08-84b8-4aed-9e4b-fa405645c82e" />
-<img width="955" height="464" alt="DexAI-01" src="https://github.com/user-attachments/assets/35c11620-b940-449f-977f-a43f0e56d5eb" />
-<img width="959" height="500" alt="DexAI-02" src="https://github.com/user-attachments/assets/a9f8d6e0-c0c5-428d-974c-2745812374fe" />
-<img width="959" height="469" alt="DexAI-03" src="https://github.com/user-attachments/assets/e19dcffc-bb82-437d-a9d5-dfd915e92f10" />
-<img width="956" height="469" alt="DexAI-04" src="https://github.com/user-attachments/assets/c7b34755-cb64-4129-9b39-66f15e4e78f9" />
-<img width="952" height="472" alt="DexAI-05" src="https://github.com/user-attachments/assets/58cf45af-8dda-45d2-9f23-69259ab38c45" />
-<img width="954" height="469" alt="DexAI-06" src="https://github.com/user-attachments/assets/ba7c55a7-b86d-47bb-8ea4-092458c296ce" />
-<img width="950" height="470" alt="DexAI-07" src="https://github.com/user-attachments/assets/e4d77997-6394-40d3-a4f2-17d6ddbcf5ab" />
+<img width="960" height="470" alt="Chat welcome screen with pinned rail" src="docs/images/DexAI-00-chat.png" />
+<img width="960" height="470" alt="Pokédex grid with filters and sprite dock" src="docs/images/DexAI-01-pokedex.png" />
+<img width="960" height="470" alt="Dex card with Lore panel open" src="docs/images/DexAI-02-card-lore.png" />
+<img width="960" height="470" alt="Grouped learnset with collapsible method sections" src="docs/images/DexAI-03-learnset.png" />
+<img width="960" height="470" alt="Damage calculator with field conditions" src="docs/images/DexAI-04-damage-calc.png" />
+<img width="960" height="470" alt="Speed planner showing minimum EV investment" src="docs/images/DexAI-05-speed-planner.png" />
+<img width="960" height="470" alt="Items browser with category filters" src="docs/images/DexAI-06-items.png" />
+<img width="960" height="470" alt="Command palette (Ctrl+K)" src="docs/images/DexAI-07-command-palette.png" />
+<img width="960" height="470" alt="Stat calculator reverse EV/IV solver" src="docs/images/DexAI-08-stat-calc.png" />
+<img width="960" height="470" alt="Switch-in checklist ranked by damage" src="docs/images/DexAI-09-checklist.png" />
 
 
 This started from having my son and nephew asking me tons of questions as they have gotten into competitive Pokemon battles together. It was also an chance to get better ad coding and see what can be done with self hosted AI.
