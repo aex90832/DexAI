@@ -1593,6 +1593,7 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               <div class="tf-row">
                 <div class="tf-field"><label>Name</label><input id="calc-a-name" list="dl-species" autocomplete="off" placeholder="Kingambit"></div>
                 <div class="tf-field"><label>Item</label><input id="calc-a-item" placeholder="Leftovers"></div>
+                <div class="tf-field tf-narrow"><label>Level</label><input id="calc-a-level" type="number" value="100" min="1" max="100"></div>
               </div>
               <div class="tf-row">
                 <div class="tf-field"><label>Ability</label><input id="calc-a-ability" placeholder="Supreme Overlord"></div>
@@ -1608,6 +1609,7 @@ pre.diag { margin:8px 0 0; padding:9px 10px; max-height:220px; overflow:auto; wh
               <div class="tf-row">
                 <div class="tf-field"><label>Name</label><input id="calc-d-name" list="dl-species" autocomplete="off" placeholder="Ceruledge"></div>
                 <div class="tf-field"><label>Item</label><input id="calc-d-item"></div>
+                <div class="tf-field tf-narrow"><label>Level</label><input id="calc-d-level" type="number" value="100" min="1" max="100"></div>
               </div>
               <div class="tf-row">
                 <div class="tf-field tf-narrow"><label>HP EV</label><input id="calc-d-hp" type="number" placeholder="0"></div>
@@ -3412,10 +3414,10 @@ padding:10px 12px;font:inherit;font-size:14px;color:var(--ink)" aria-label="Comm
       var b = {
         gen: evNum("calc-gen") || 9,
         attacker: { name: evStr("calc-a-name"), item: evStr("calc-a-item"), ability: evStr("calc-a-ability"),
-          nature: evStr("calc-a-nature"),
+          level: evNum("calc-a-level") || 100, nature: evStr("calc-a-nature"),
           evs: { atk: evNum("calc-a-atk") || 0, spa: evNum("calc-a-spa") || 0, spe: evNum("calc-a-spe") || 0 },
           alliesFainted: evNum("calc-a-fainted") || 0 },
-        defender: { name: evStr("calc-d-name"), item: evStr("calc-d-item"), nature: evStr("calc-d-nature"),
+        defender: { name: evStr("calc-d-name"), item: evStr("calc-d-item"), level: evNum("calc-d-level") || 100, nature: evStr("calc-d-nature"),
           evs: { hp: evNum("calc-d-hp") || 0, def: evNum("calc-d-def") || 0, spd: evNum("calc-d-spd") || 0 } },
         move: { name: evStr("calc-move") }
       };
