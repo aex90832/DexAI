@@ -5176,7 +5176,7 @@ var probe = res.probe || {};
       card.innerHTML =
         '<div class="art">' + art(name, IMG[name], artH) + "</div>" +
         "<div>" +
-          '<div class="hd"><h4>' + esc(name) + "</h4>" + types.map(typePill).join("") + tierHtml + numHtml + '<button class="pin-star" type="button" data-pin title="Pin to rail" aria-label="Pin to rail">☆</button></div>' +
+          '<div class="hd"><h4>' + esc(name) + "</h4>" + types.map(typePill).join("") + tierHtml + '<button class="pin-star" type="button" data-pin title="Pin to rail" aria-label="Pin to rail">☆</button>' + numHtml + "</div>" +
           abilHtml +
           (bars || '<div class="lbl2" style="margin-top:7px">Base stats unavailable from the current endpoints</div>') +
           (buckets
