@@ -2679,22 +2679,37 @@ shiny sprite specifically, not the regular one with a note that shiny exists.
 
 ### The Tools tab
 
-Seven sub-panels, each a direct form over one backend tool — useful when you
-want a specific structured answer without going through chat, or when you're
-verifying a tool's raw output while developing against this stack.
+Eleven sub-panels — seven direct backend tools plus four client-side or merged tools. Each is useful when you want a specific structured answer without going through chat, or when you're verifying a tool's raw output while developing against this stack.
 
 | Tab | Calls | Fields |
 |---|---|---|
-| **Dex** | `query_dex` | Types (with all/any mode), tier, ability, min/max BST, generation, sort order, result limit |
+| **Damage** | `calc_damage` | Full attacker and defender builds (name, item, ability, nature, relevant EVs, allies fainted, **level**), a move, generation, and field conditions (weather, terrain, Reflect, Light Screen, Aurora Veil, Tailwind, game type) |
 | **Types** | `type_matchup` | Attacking type, generation, and either two defending types or a species name instead |
-| **Damage** | `calc_damage` | Full attacker and defender builds (name, item, ability, nature, relevant EVs, allies fainted for the attacker), a move, and generation |
+| **Usage** | `usage_stats` | Format, an optional species (omit for the overall ranking), optional month, result limit |
+| **Items** | `query_items` | Filter by Choice, Berry, Mega Stone, type-boost, stat-boost; free-text search over effect descriptions |
+| **Stat calc** | *(client-side)* | Species, level, nature, and one or more observed stats → EV/IV combinations that produce them. No server call. |
+| **Speed planner** | *(client-side)* | Species, level, nature, item, target speed or foe → minimum EV investment to outspeed, accounting for Tailwind and Trick Room |
+| **Switch-in check** | `calc_damage` (multiple) | Two pasted Showdown teams + a chosen switch-in → threats ranked by best single-hit damage % |
+| **Dex** | `query_dex` | Types (with all/any mode), tier, ability, min/max BST, generation, sort order, result limit |
 | **Team** | `validate_team` / `review_team` | A pasted Showdown team export, format, generation |
 | **Compare** | `compare_teams` | Two pasted team exports, format, generation |
 | **Sets** | `get_sets` | Species, and an optional format filter |
-| **Usage** | `usage_stats` | Format, an optional species (omit for the overall ranking), optional month, result limit |
 
 Each tab's result renders as a small styled panel — the same visual language as
 chat's species cards, but scoped to just what that one tool returned.
+
+### Dex card features
+
+Every species card (from chat, the Pokédex grid, or a direct search) carries:
+
+- **Lore tab** — entity-scoped Bulbapedia search with domain filters (games, anime, manga, TCG, competitive) and expandable prose previews with source links.
+- **Moves tab** — full grouped learnset (level-up, TM, egg, event, tutor) in collapsible sections with a cross-group filter. Form-change species (Rotom appliances, Deoxys forms) auto-merge the base species' learnset; form-exclusive moves appear inline at their correct level with a ★ highlight. Regional forms are excluded from merging.
+- **Pin star** — a subtle ☆ in the card header pins the species to the sidebar rail (up to 5). Pinned sits above Recent lookups, which are capped at 5 with a show-more toggle.
+- **Sprite dock** — still/animated/shiny toggle on every card's artwork, with automatic fallback when a variant isn't available.
+
+### Command palette
+
+Press **Ctrl+K** (or **Cmd+K** on Mac) from anywhere to open a fuzzy-search overlay that finds species by name and navigates to any section (Pokédex, Team Builder, Tool Lab, Chat). Results include both actions and species matches.
 
 ---
 
