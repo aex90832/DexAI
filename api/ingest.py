@@ -205,6 +205,12 @@ TARGET_CHARS = 1200      # aim for chunks around this size
 MIN_CHARS = 120          # drop chunks shorter than this
 LEAD_MIN_CHARS = 40      # ...except the lead section, which is the summary
 MAX_CHARS = 2400         # hard ceiling before forced split
+# Absolute cap: even after paragraph-boundary splitting, a single paragraph
+# (e.g. a massive markdown table with no blank lines) can exceed MAX_CHARS.
+# This forces a character-level split at the nearest newline so no chunk
+# ever exceeds this size. Set to 0 to disable (not recommended — chunks
+# over ~9000 chars will fail embedding on most models).
+HARD_CHUNK_CAP = int(os.environ.get("HARD_CHUNK_CAP", "8000"))
 
 SKIP_PREFIXES = (
     "Talk:", "User:", "User talk:", "File:", "File talk:", "Category talk:",
@@ -1394,9 +1400,11 @@ def _detect_domain(section_path: str) -> str:
 
 
 def _split_text(text: str) -> list[str]:
-    """Split an over-long section at paragraph boundaries."""
+    """Split an over-long section at paragraph boundaries, then enforce
+    HARD_CHUNK_CAP on any single paragraph that has no internal blank lines
+    (e.g. a massive markdown table)."""
     if len(text) <= MAX_CHARS:
-        return [text]
+        return [text] if not HARD_CHUNK_CAP or len(text) <= HARD_CHUNK_CAP else _hard_split(text)
     parts, buf = [], ""
     for para in re.split(r"\n\s*\n", text):
         if len(buf) + len(para) > TARGET_CHARS and buf:
@@ -1406,7 +1414,35 @@ def _split_text(text: str) -> list[str]:
             buf = f"{buf}\n\n{para}" if buf else para
     if buf.strip():
         parts.append(buf.strip())
+    # Enforce hard cap on any remaining oversized parts
+    if HARD_CHUNK_CAP:
+        result = []
+        for p in parts:
+            if len(p) > HARD_CHUNK_CAP:
+                result.extend(_hard_split(p))
+            else:
+                result.append(p)
+        return result
     return parts
+
+
+def _hard_split(text: str) -> list[str]:
+    """Character-level split at the nearest newline before HARD_CHUNK_CAP.
+    Used for paragraphs with no internal blank lines (tables, etc.)."""
+    if not HARD_CHUNK_CAP or len(text) <= HARD_CHUNK_CAP:
+        return [text]
+    parts = []
+    while text:
+        if len(text) <= HARD_CHUNK_CAP:
+            parts.append(text)
+            break
+        # Find the last newline before the cap
+        cut = text.rfind("\n", 0, HARD_CHUNK_CAP)
+        if cut <= 0:
+            cut = HARD_CHUNK_CAP  # no newline found; hard character cut
+        parts.append(text[:cut].strip())
+        text = text[cut:].lstrip("\n")
+    return [p for p in parts if p]
 
 
 def _parse_article(html: str, title: str, path: str) -> list[dict]:
@@ -3869,7 +3905,7 @@ def _embed_remote(texts: list[str], batch: int, concurrency: int = 6) -> "list":
     asyncio.run(run())
 
     if truncated_count:
-        log(f"  {truncated_count} chunks exceeded 512 tokens and were shrunk "
+        log(f"  {truncated_count} chunks exceeded {_EMBED_MAX_CHARS} chars and were shrunk "
             f"until accepted (retrieval text is unaffected — only the vector "
             f"was built from a shortened version)")
     if gave_up:
