@@ -33,6 +33,12 @@ you already run. Skip the ones that don't apply
 
 ## Updates
 
+### [2026-12-14]
+* **NEW:** Ingest: `HARD_CHUNK_CAP` (default 8000, env-configurable) force-splits any paragraph exceeding the cap at newline boundaries. Prevents multi-million-character table chunks that can never fit in any embedding model.
+* **NEW:** Ingest: `EMBED_MAX_CHARS` env var (default 6000) replaces the hardcoded 1500-char truncate start. Model-aware; set to match your endpoint's actual token budget. The iterative shrink loop still catches overflows.
+* **CHANGED:** Ingest log headers now include CLI args, embed model, endpoint, and max chars per run — full history preserved in `/data/ingest.log` even if the CLI session times out.
+* **FIX:** Truncation summary message said "exceeded 512 tokens" (leftover from bge-small era); now reports the actual `EMBED_MAX_CHARS` value.
+
 ### [2026-12-08]
 * **NEW:** Damage calculator field conditions: Reflect, Light Screen, Aurora Veil, Stealth Rock, Spikes, Tailwind, weather, terrain, and attacker/defender level inputs.
 * **NEW:** Lore tab on every dex card — entity-scoped Bulbapedia search with domain filters and expandable prose previews.
