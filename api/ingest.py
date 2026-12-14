@@ -172,7 +172,7 @@ LOG_PATH = os.environ.get("INGEST_LOG") or str(DATA_DIR / "ingest.log")
 _LOGFH = None
 
 
-def _open_log():
+def _open_log(args=None):
     global _LOGFH
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -180,6 +180,11 @@ def _open_log():
         _LOGFH.write(f"\n{'=' * 70}\n")
         _LOGFH.write(f"ingest started {time.strftime('%Y-%m-%d %H:%M:%S')} "
                      f"(pid {os.getpid()})\n")
+        if args:
+            _LOGFH.write(f"  args: {' '.join(sys.argv[1:]) or '(none)'}\n")
+            _LOGFH.write(f"  embed model: {EMBED_MODEL}\n")
+            _LOGFH.write(f"  embed endpoint: {EMBED_URL or '(local CPU)'}\n")
+            _LOGFH.write(f"  embed max chars: {_EMBED_MAX_CHARS}\n")
         _LOGFH.write(f"{'=' * 70}\n")
     except Exception as e:
         print(f"(could not open log file {LOG_PATH}: {e})", flush=True)
@@ -3712,14 +3717,15 @@ def stage_aliases(db: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 
 # vLLM's pooling endpoint REJECTS input over the model's max_model_len rather
-# than truncating it — a 400, not a silent trim. bge-small's ceiling is 512
-# tokens. There is no reliable chars-per-token constant for this content —
-# markdown tables and punctuation-dense text tokenize far denser than prose,
-# so a single fixed character limit either wastes text on plain chunks or
-# still overflows on dense ones (verified: 1500 chars was NOT enough for a
-# table-heavy chunk, second attempt still got a 400). Shrink iteratively and
-# let the server's own accept/reject be the judge, instead of guessing.
-_EMBED_TRUNCATE_START = 1500
+# than truncating it — a 400, not a silent trim. The old bge-small ceiling was
+# 512 tokens; EmbeddingGemma-2 supports 2048. Rather than hardcoding per-model
+# constants, EMBED_MAX_CHARS lets the operator set a character budget that
+# matches their endpoint's actual limit. When unset, defaults to 6000 chars
+# (~1500 tokens at conservative density, safe for 2048-token models). The
+# iterative shrink loop still catches anything that overflows — it just starts
+# from a much higher ceiling so most chunks embed without any shrinking.
+_EMBED_MAX_CHARS = int(os.environ.get("EMBED_MAX_CHARS", "6000"))
+_EMBED_TRUNCATE_START = _EMBED_MAX_CHARS
 _EMBED_TRUNCATE_FLOOR = 100
 _EMBED_TRUNCATE_STEP = 0.7          # shrink by 30% each retry
 
@@ -4105,7 +4111,7 @@ def main() -> None:
                      args.embed_only, args.sets_only, args.item_categories_only,
                      args.za_megas_only, args.locations_only, args.pikalytics_only, args.extra_forms_only])
 
-    _open_log()
+    _open_log(args)
 
     log(f"database: {DB_PATH}")
     log(f"log file: {LOG_PATH}")
